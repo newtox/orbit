@@ -20,6 +20,31 @@ OPTIONAL = {
 }
 
 
+def check():
+    Gst.init(None)
+    from . import browser, filters
+
+    lines = [f"GStreamer {'.'.join(str(n) for n in Gst.version()[:3])}"]
+    try:
+        from PySide6 import __version__ as pyside
+        lines.append(f"PySide6 {pyside}")
+    except ImportError:
+        lines.append(tr("PySide6 missing"))
+    lines.append(tr("Browser sources: available") if browser.available()
+                 else tr("Browser sources: unavailable (QtWebEngine missing)"))
+    lines.append(tr("Mask filter: available") if filters.available("mask")
+                 else tr("Mask filter: unavailable (pycairo missing)"))
+    lines.append(tr("GPU renderer: available") if has("glvideomixer") else tr("GPU renderer: unavailable"))
+    missing = [name for name in REQUIRED if not has(name)]
+    for name, package in OPTIONAL.items():
+        if not has(name):
+            lines.append(f"{name}  →  {package}")
+    for name in missing:
+        lines.append(tr("Missing: {name}", name=name))
+    print("\n".join(lines))
+    return 1 if missing else 0
+
+
 def install_glib_pump(app):
     from PySide6.QtCore import QAbstractEventDispatcher, QTimer
 

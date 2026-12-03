@@ -13,6 +13,7 @@ def build_parser():
         description=tr("Scenes, screen capture, browser overlays, recording and streaming for Linux."),
     )
     parser.add_argument("--version", action="version", version=f"{APP_TITLE} {__version__}")
+    parser.add_argument("--check", action="store_true", help=tr("check the installed dependencies and exit"))
     return parser
 
 
@@ -31,12 +32,14 @@ def main():
         print(tr("{app} only runs on Linux.", app=APP_TITLE), file=sys.stderr)
         return 1
     set_language(load_language())
-    build_parser().parse_known_args()
+    args, _rest = build_parser().parse_known_args()
     try:
-        from .app import run
+        from .app import check, run
     except (ImportError, ValueError, OSError) as e:
         report(tr("Missing dependency: {error}\n\nSee the README for installation.", error=e))
         return 1
+    if args.check:
+        return check()
     return run(sys.argv)
 
 
