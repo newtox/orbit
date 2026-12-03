@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit Broadcast Studio
+GenericName=Recording & Streaming
+GenericName[de]=Aufnahme & Streaming
+Comment=Scenes, screen capture, browser overlays, recording and streaming
+Comment[de]=Szenen, Bildschirmaufnahme, Browser-Overlays, Aufnahme und Streaming
+Exec=orbit
+Icon=de.newtox.Orbit
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+Keywords=obs;stream;record;screencast;broadcast;twitch;youtube;
+StartupWMClass=de.newtox.Orbit
