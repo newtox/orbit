@@ -1,0 +1,115 @@
+# Orbit Broadcast Studio
+
+A recording and streaming studio for Linux in the style of OBS. Scenes, screen capture, browser overlays (StreamElements, Streamlabs, SoundAlerts …), webcam, text and images are mixed live and recorded or streamed to Twitch, YouTube or any RTMP server. Built on PipeWire, GStreamer and Qt.
+
+> **Linux only.** Screen capture uses the xdg-desktop-portal and PipeWire.
+>
+> Unofficial project, not affiliated with OBS Studio.
+
+![Screenshot](docs/screenshot.png)
+
+## Features
+
+- **Scenes and sources** like in OBS: screen capture, window capture, browser, video capture device, image, color source, text
+- **Browser sources** with transparent background for alert boxes and overlays, custom CSS, FPS and size, reload button, autoplay for alert sounds
+- **No permission prompt on every start under KDE**: screen and window capture remember your choice (see [below](#screen-capture-without-prompts))
+- **Live preview** that renders at the actual size of the preview area (sharp on HiDPI). Drag sources with the mouse, resize at the corners (Shift = free aspect ratio), snap to edges and center (Ctrl = off), arrow keys for fine tuning, right-click menu for fit/stretch/center/order
+- **Show/hide and lock** every source straight from the source list
+- **Scene transitions**: cut, fade, fade to black and slide with adjustable duration
+- **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks such as TuxMeeter or Soundpad_Linux) or any **input device** (microphones), as many as you like
+- **Recording** as MKV (crash-safe) or fragmented MP4
+- **Streaming** via RTMP with presets for Twitch and YouTube
+- **Hardware encoding** picked automatically: NVENC, VA-API (AMD/Intel), otherwise x264/OpenH264
+- Status bar with live/recording timer, CPU usage and frame rate
+- Movable docks with layout reset, dark, light and system theme
+- English and German interface
+
+## Screen capture without prompts
+
+On Wayland, screen capture goes through the ScreenCast portal. Orbit asks the portal for a **permanent** permission (`persist_mode = 2`) and stores the **restore token** it gets back for every capture source. On the next start Orbit sends the token along and KDE restores the permission without a dialog.
+
+1. The **first time** the KDE dialog appears. Keep the option to allow restoring enabled.
+2. Every token works only once. Orbit stores the new token automatically after each start.
+3. Portal sessions stay open while Orbit runs, so changing the resolution or FPS does not show the dialog again either.
+4. Orbit registers with the portal as `de.newtox.Orbit`, which is why the install script adds the desktop entry.
+5. Requires Plasma 5.27 or newer (ScreenCast portal version 4+). Plasma 6 works reliably.
+
+To pick a different screen or window: *Properties → Choose a different source*.
+
+## Requirements
+
+- Linux with PipeWire (including `pipewire-pulse`) and xdg-desktop-portal
+- Python ≥ 3.10 with PySide6 (incl. QtWebEngine for browser sources) and PyGObject
+- GStreamer 1.20+ with the base, good and bad plugins, `pipewire-gstreamer`, x264 and libav
+
+On Fedora/Nobara (x264 and libav come from RPM Fusion, which is already enabled on Nobara):
+
+```bash
+sudo dnf install python3-pyside6 python3-gobject python3-gstreamer1 \
+    gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
+    gstreamer1-plugins-ugly gstreamer1-libav pipewire-gstreamer
+```
+
+## Installation
+
+```bash
+git clone https://github.com/newtox/orbit.git
+cd orbit
+./install.sh
+```
+
+The script installs missing packages with `dnf`, copies Orbit to `~/.local/share/orbit`, creates the `orbit` command in `~/.local/bin` and adds Orbit to your application menu. Start it from the menu or with `orbit`.
+
+Uninstall with `./install.sh --uninstall` (your settings in `~/.config/orbit` are kept).
+
+Without installing, from the repository:
+
+```bash
+PYTHONPATH=src python3 -m orbit
+```
+
+## Usage tips
+
+- **Overlays**: add a *Browser* source and paste the overlay URL from StreamElements, Streamlabs or SoundAlerts. The default size is your canvas size, the background is transparent.
+- **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output (e.g. with TuxMeeter), add an *Audio output capture* for that output to get a separate fader.
+- **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel.
+- **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`).
+
+## Configuration
+
+Everything is stored in `~/.config/orbit/config.json`: scenes, positions, audio channels, transitions, restore tokens, window layout and theme. Browser data (cookies, cache) lives in `~/.local/share/orbit/browser`.
+
+## How it works
+
+```
+src/orbit/
+├── engine.py       main pipeline: compositor, audio mixer, preview, transitions
+├── portal.py       ScreenCast portal over D-Bus incl. restore tokens
+├── sources.py      GStreamer bins for every source type
+├── browser.py      offscreen QtWebEngine pages fed into the pipeline
+├── audio.py        output/input device discovery
+├── outputs.py      recording and streaming pipelines
+├── encoders.py     encoder detection and settings
+├── transitions.py  transition curves
+└── ui/             main window, preview, mixer, dialogs, theme, icons
+```
+
+The main pipeline always runs. Recording and streaming are separate pipelines that receive the mixed frames and audio through `appsink` → `appsrc`, so they start and stop cleanly without touching the preview.
+
+## Development
+
+```bash
+pip install pytest ruff
+ruff check .
+pytest
+```
+
+## Known limitations
+
+- No filters (chroma key, masks, …) yet
+- No global hotkeys
+- Compositing runs on the CPU, so a 1440p/4K canvas with many sources costs noticeable CPU time
+
+## License
+
+[CC BY-NC-SA 4.0](LICENSE)
