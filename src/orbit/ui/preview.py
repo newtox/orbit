@@ -1,0 +1,229 @@
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QWidget
+
+from .style import COLORS
+
+HANDLE = 9
+SNAP = 12
+
+
+class Preview(QWidget):
+    selected = Signal(str)
+    transformed = Signal(str)
+    contextRequested = Signal(str, object)
+    sizeRequested = Signal(int, int)
+
+    def __init__(self, provider, parent=None):
+        super().__init__(parent)
+        self.provider = provider
+        self.image = None
+        self.selection = None
+        self.drag = None
+        self.setMouseTracking(True)
+        self.setMinimumSize(320, 180)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.resize_timer = QTimer(self)
+        self.resize_timer.setSingleShot(True)
+        self.resize_timer.setInterval(150)
+        self.resize_timer.timeout.connect(self._request_size)
+
+    def sizeHint(self):
+        return QSize(960, 540)
+
+    def set_frame(self, image):
+        self.image = image
+        self.update()
+
+    def select(self, sid):
+        self.selection = sid
+        self.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.resize_timer.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.resize_timer.start()
+
+    def _request_size(self):
+        scale, _ox, _oy = self._geometry()
+        width, height = self.provider.canvas_size()
+        ratio = self.devicePixelRatioF()
+        self.sizeRequested.emit(round(width * scale * ratio), round(height * scale * ratio))
+
+    def _geometry(self):
+        width, height = self.provider.canvas_size()
+        scale = min(self.width() / width, self.height() / height)
+        ox = (self.width() - width * scale) / 2
+        oy = (self.height() - height * scale) / 2
+        return scale, ox, oy
+
+    def _to_canvas(self, point):
+        scale, ox, oy = self._geometry()
+        return QPointF((point.x() - ox) / scale, (point.y() - oy) / scale)
+
+    def _to_widget(self, rect):
+        scale, ox, oy = self._geometry()
+        return QRectF(ox + rect.x() * scale, oy + rect.y() * scale, rect.width() * scale, rect.height() * scale)
+
+    def _rect(self, item):
+        return QRectF(item["x"], item["y"], item["w"], item["h"])
+
+    def _items(self):
+        return [item for item in self.provider.scene_items() if item.get("visible", True) and item["w"] > 0]
+
+    def _selected_item(self):
+        if self.selection is None:
+            return None
+        for item in self.provider.scene_items():
+            if item["id"] == self.selection:
+                return item
+        return None
+
+    def _corners(self, rect):
+        return [rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()]
+
+    def _handle_at(self, pos):
+        item = self._selected_item()
+        if item is None or item["w"] <= 0 or item.get("locked"):
+            return None
+        for index, corner in enumerate(self._corners(self._to_widget(self._rect(item)))):
+            if abs(pos.x() - corner.x()) <= HANDLE and abs(pos.y() - corner.y()) <= HANDLE:
+                return index
+        return None
+
+    def _item_at(self, pos):
+        point = self._to_canvas(pos)
+        for item in self._items():
+            if self._rect(item).contains(point):
+                return item
+        return None
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(COLORS["canvas"]))
+        width, height = self.provider.canvas_size()
+        target = self._to_widget(QRectF(0, 0, width, height))
+        if self.image is not None:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(target, self.image)
+        else:
+            painter.fillRect(target, Qt.GlobalColor.black)
+        item = self._selected_item()
+        if item is not None and item["w"] > 0 and item.get("visible", True):
+            rect = self._to_widget(self._rect(item))
+            color = QColor(COLORS["muted"] if item.get("locked") else COLORS["accent"])
+            painter.setPen(QPen(color, 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(rect)
+            if not item.get("locked"):
+                painter.setPen(QPen(QColor("white"), 1.5))
+                painter.setBrush(color)
+                for corner in self._corners(rect):
+                    painter.drawEllipse(corner, HANDLE / 2, HANDLE / 2)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        pos = event.position()
+        if event.button() == Qt.MouseButton.RightButton:
+            item = self._item_at(pos)
+            if item is not None:
+                self.selection = item["id"]
+                self.selected.emit(item["id"])
+                self.update()
+            self.contextRequested.emit(self.selection or "", event.globalPosition().toPoint())
+            return
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        handle = self._handle_at(pos)
+        if handle is not None:
+            item = self._selected_item()
+            rect = self._rect(item)
+            anchor = self._corners(rect)[(handle + 2) % 4]
+            self.drag = ("resize", item, anchor, rect.width() / max(1.0, rect.height()))
+            return
+        item = self._item_at(pos)
+        if item is None:
+            self.selection = None
+            self.selected.emit("")
+            self.update()
+            return
+        self.selection = item["id"]
+        self.selected.emit(item["id"])
+        if not item.get("locked"):
+            point = self._to_canvas(pos)
+            self.drag = ("move", item, QPointF(point.x() - item["x"], point.y() - item["y"]), None)
+        self.update()
+
+    def _snap(self, value, size, limit, scale):
+        threshold = SNAP / scale
+        if abs(value) < threshold:
+            return 0
+        if abs(value + size - limit) < threshold:
+            return limit - size
+        if abs(value + size / 2 - limit / 2) < threshold:
+            return (limit - size) / 2
+        return value
+
+    def mouseMoveEvent(self, event):
+        pos = event.position()
+        if self.drag is None:
+            handle = self._handle_at(pos)
+            hovered = self._item_at(pos)
+            if handle is not None:
+                diagonal = handle in (0, 2)
+                self.setCursor(Qt.CursorShape.SizeFDiagCursor if diagonal else Qt.CursorShape.SizeBDiagCursor)
+            elif hovered is not None and not hovered.get("locked"):
+                self.setCursor(Qt.CursorShape.SizeAllCursor)
+            else:
+                self.unsetCursor()
+            return
+        mode, item, ref, aspect = self.drag
+        point = self._to_canvas(pos)
+        width, height = self.provider.canvas_size()
+        scale = self._geometry()[0]
+        if mode == "move":
+            x = point.x() - ref.x()
+            y = point.y() - ref.y()
+            if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                x = self._snap(x, item["w"], width, scale)
+                y = self._snap(y, item["h"], height, scale)
+            item["x"] = int(round(x))
+            item["y"] = int(round(y))
+        else:
+            w = max(8.0, abs(point.x() - ref.x()))
+            h = max(8.0, abs(point.y() - ref.y()))
+            if not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                if w / aspect > h:
+                    h = w / aspect
+                else:
+                    w = h * aspect
+            x = ref.x() if point.x() >= ref.x() else ref.x() - w
+            y = ref.y() if point.y() >= ref.y() else ref.y() - h
+            item["x"], item["y"] = int(round(x)), int(round(y))
+            item["w"], item["h"] = int(round(w)), int(round(h))
+        self.transformed.emit(item["id"])
+        self.update()
+
+    def mouseReleaseEvent(self, _event):
+        self.drag = None
+
+    def keyPressEvent(self, event):
+        item = self._selected_item()
+        step = 10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+        moves = {
+            Qt.Key.Key_Left: (-step, 0),
+            Qt.Key.Key_Right: (step, 0),
+            Qt.Key.Key_Up: (0, -step),
+            Qt.Key.Key_Down: (0, step),
+        }
+        if item is not None and not item.get("locked") and event.key() in moves:
+            dx, dy = moves[event.key()]
+            item["x"] += dx
+            item["y"] += dy
+            self.transformed.emit(item["id"])
+            self.update()
+            return
+        super().keyPressEvent(event)
