@@ -8,6 +8,7 @@ from .i18n import tr
 BUS_NAME = "org.freedesktop.portal.Desktop"
 OBJECT_PATH = "/org/freedesktop/portal/desktop"
 SCREENCAST = "org.freedesktop.portal.ScreenCast"
+GLOBAL_SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
 
 MONITOR = 1
 WINDOW = 2
@@ -46,81 +47,32 @@ def register_app(app_id):
         pass
 
 
-class ScreenCastRequest:
-    def __init__(self, sid, source_type, restore_token, cursor, on_done, on_fail):
-        self.sid = sid
-        self.source_type = source_type
-        self.restore_token = restore_token or ""
-        self.cursor = cursor
-        self.on_done = on_done
+class PortalClient:
+    interface = ""
+
+    def __init__(self, on_fail):
         self.on_fail = on_fail
         self.bus = None
         self.sender = ""
         self.session = None
         self.subscriptions = []
-        self.fd = -1
-        self.node_id = None
-        self.ready = False
         self.closed = False
 
-    def start(self):
-        try:
-            self.bus = _bus()
-            self.sender = self.bus.get_unique_name()[1:].replace(".", "_")
-            self._request(
-                "CreateSession",
-                "(a{sv})",
-                lambda options: (options,),
-                {"session_handle_token": GLib.Variant("s", self._token())},
-                self._on_session,
-            )
-        except GLib.Error as error:
-            self._fail(error.message)
+    def connect(self):
+        self.bus = _bus()
+        self.sender = self.bus.get_unique_name()[1:].replace(".", "_")
 
-    def close(self):
-        if self.closed:
-            return
-        self.closed = True
-        if self.bus is None:
-            return
-        for sub in self.subscriptions:
-            self.bus.signal_unsubscribe(sub)
-        self.subscriptions.clear()
-        if self.session:
-            try:
-                self.bus.call_sync(
-                    BUS_NAME,
-                    self.session,
-                    "org.freedesktop.portal.Session",
-                    "Close",
-                    None,
-                    None,
-                    Gio.DBusCallFlags.NONE,
-                    -1,
-                    None,
-                )
-            except GLib.Error:
-                pass
-            self.session = None
-        if self.fd >= 0:
-            try:
-                os.close(self.fd)
-            except OSError:
-                pass
-            self.fd = -1
-        self.ready = False
-
-    def _token(self):
+    def token(self):
         return "orbit_" + secrets.token_hex(6)
 
-    def _property(self, name):
+    def property(self, name):
         try:
             result = self.bus.call_sync(
                 BUS_NAME,
                 OBJECT_PATH,
                 "org.freedesktop.DBus.Properties",
                 "Get",
-                GLib.Variant("(ss)", (SCREENCAST, name)),
+                GLib.Variant("(ss)", (self.interface, name)),
                 GLib.VariantType("(v)"),
                 Gio.DBusCallFlags.NONE,
                 -1,
@@ -130,8 +82,34 @@ class ScreenCastRequest:
         except GLib.Error:
             return None
 
-    def _request(self, method, signature, build_args, options, then):
-        token = self._token()
+    def call(self, method, signature, args, reply=None):
+        return self.bus.call_sync(
+            BUS_NAME,
+            OBJECT_PATH,
+            self.interface,
+            method,
+            GLib.Variant(signature, args) if signature else None,
+            GLib.VariantType(reply) if reply else None,
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+        )
+
+    def subscribe(self, member, callback, path=None, interface=None):
+        sub = self.bus.signal_subscribe(
+            BUS_NAME,
+            interface or self.interface,
+            member,
+            path or OBJECT_PATH,
+            None,
+            Gio.DBusSignalFlags.NONE,
+            callback,
+        )
+        self.subscriptions.append(sub)
+        return sub
+
+    def request(self, method, signature, build_args, options, then):
+        token = self.token()
         options = dict(options)
         options["handle_token"] = GLib.Variant("s", token)
         path = f"/org/freedesktop/portal/desktop/request/{self.sender}/{token}"
@@ -149,72 +127,104 @@ class ScreenCastRequest:
                 try:
                     then(results)
                 except GLib.Error as error:
-                    self._fail(error.message)
+                    self.fail(error.message)
             elif code == 1:
-                self._fail(tr("Sharing was cancelled"), cancelled=True)
+                self.fail(tr("Sharing was cancelled"), cancelled=True)
             else:
-                self._fail(tr("Portal error in {method}", method=method))
+                self.fail(tr("Portal error in {method}", method=method))
 
-        sub = self.bus.signal_subscribe(
-            BUS_NAME,
-            "org.freedesktop.portal.Request",
-            "Response",
-            path,
-            None,
-            Gio.DBusSignalFlags.NONE,
-            on_response,
-        )
-        holder.append(sub)
-        self.subscriptions.append(sub)
-        self.bus.call_sync(
-            BUS_NAME,
-            OBJECT_PATH,
-            SCREENCAST,
-            method,
-            GLib.Variant(signature, build_args(options)),
-            GLib.VariantType("(o)"),
-            Gio.DBusCallFlags.NONE,
-            -1,
-            None,
+        holder.append(self.subscribe("Response", on_response, path, "org.freedesktop.portal.Request"))
+        self.call(method, signature, build_args(options), "(o)")
+
+    def create_session(self, then):
+        def on_session(results):
+            self.session = results["session_handle"]
+            then()
+
+        self.request(
+            "CreateSession",
+            "(a{sv})",
+            lambda options: (options,),
+            {"session_handle_token": GLib.Variant("s", self.token())},
+            on_session,
         )
 
-    def _on_session(self, results):
-        self.session = results["session_handle"]
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        if self.bus is None:
+            return
+        for sub in self.subscriptions:
+            self.bus.signal_unsubscribe(sub)
+        self.subscriptions.clear()
+        if self.session:
+            try:
+                self.bus.call_sync(BUS_NAME, self.session, "org.freedesktop.portal.Session", "Close", None, None,
+                                   Gio.DBusCallFlags.NONE, -1, None)
+            except GLib.Error:
+                pass
+            self.session = None
+
+    def fail(self, message, cancelled=False):
+        self.close()
+        self.on_fail(self, message, cancelled)
+
+
+class ScreenCastRequest(PortalClient):
+    interface = SCREENCAST
+
+    def __init__(self, sid, source_type, restore_token, cursor, on_done, on_fail):
+        super().__init__(on_fail)
+        self.sid = sid
+        self.source_type = source_type
+        self.restore_token = restore_token or ""
+        self.cursor = cursor
+        self.on_done = on_done
+        self.fd = -1
+        self.node_id = None
+        self.ready = False
+
+    def start(self):
+        try:
+            self.connect()
+            self.create_session(self._select)
+        except GLib.Error as error:
+            self.fail(error.message)
+
+    def close(self):
+        super().close()
+        if self.fd >= 0:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = -1
+        self.ready = False
+
+    def _select(self):
         options = {
             "types": GLib.Variant("u", self.source_type),
             "multiple": GLib.Variant("b", False),
         }
-        modes = self._property("AvailableCursorModes") or 0
+        modes = self.property("AvailableCursorModes") or 0
         if self.cursor and modes & CURSOR_EMBEDDED:
             options["cursor_mode"] = GLib.Variant("u", CURSOR_EMBEDDED)
         elif modes & CURSOR_HIDDEN:
             options["cursor_mode"] = GLib.Variant("u", CURSOR_HIDDEN)
-        version = self._property("version") or 0
-        if version >= 4:
+        if (self.property("version") or 0) >= 4:
             options["persist_mode"] = GLib.Variant("u", PERSIST_PERMANENT)
             if self.restore_token:
                 options["restore_token"] = GLib.Variant("s", self.restore_token)
-        self._request(
-            "SelectSources",
-            "(oa{sv})",
-            lambda opts: (self.session, opts),
-            options,
-            self._on_selected,
-        )
+        self.request("SelectSources", "(oa{sv})", lambda opts: (self.session, opts), options, self._start)
 
-    def _on_selected(self, _results):
-        self._request(
-            "Start",
-            "(osa{sv})",
-            lambda opts: (self.session, "", opts),
-            {},
-            self._on_started,
-        )
+    def _start(self, _results):
+        self.request("Start", "(osa{sv})", lambda opts: (self.session, "", opts), {}, self._started)
 
-    def _on_started(self, results):
+    def _started(self, results):
         streams = results.get("streams") or []
         if not streams:
-            self._fail(tr("No source selected"))
+            self.fail(tr("No source selected"))
             return
         self.node_id = int(streams[0][0])
         token = results.get("restore_token") or ""
@@ -236,6 +246,61 @@ class ScreenCastRequest:
         self.ready = True
         self.on_done(self, token)
 
-    def _fail(self, message, cancelled=False):
-        self.close()
-        self.on_fail(self, message, cancelled)
+
+class GlobalShortcuts(PortalClient):
+    interface = GLOBAL_SHORTCUTS
+
+    def __init__(self, shortcuts, on_activated, on_bound, on_fail):
+        super().__init__(on_fail)
+        self.shortcuts = shortcuts
+        self.on_activated = on_activated
+        self.on_bound = on_bound
+        self.version = 0
+
+    def start(self):
+        try:
+            self.connect()
+            self.version = self.property("version") or 0
+            if not self.version:
+                self.fail(tr("Global shortcuts are not supported by this desktop"))
+                return
+            self.subscribe("Activated", self._activated)
+            self.create_session(self._bind)
+        except GLib.Error as error:
+            self.fail(error.message)
+
+    def _bind(self):
+        shortcuts = [
+            (sid, {
+                "description": GLib.Variant("s", description),
+                "preferred_trigger": GLib.Variant("s", trigger),
+            })
+            for sid, description, trigger in self.shortcuts
+        ]
+        self.request(
+            "BindShortcuts",
+            "(oa(sa{sv})sa{sv})",
+            lambda opts: (self.session, shortcuts, "", opts),
+            {},
+            self._bound,
+        )
+
+    def _bound(self, results):
+        bound = {}
+        for sid, props in results.get("shortcuts") or []:
+            bound[sid] = props.get("trigger_description", "")
+        self.on_bound(bound)
+
+    def _activated(self, _conn, _sender, _path, _iface, _signal, params):
+        session, sid, _timestamp, _options = params.unpack()
+        if session == self.session:
+            self.on_activated(sid)
+
+    def configure(self):
+        if self.session is None or self.version < 2:
+            return False
+        try:
+            self.call("ConfigureShortcuts", "(osa{sv})", (self.session, "", {}))
+            return True
+        except GLib.Error:
+            return False
