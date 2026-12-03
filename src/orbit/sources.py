@@ -1,0 +1,219 @@
+from .audio import capture_device, gain_to_volume
+from .gst import Gst, PipelineError, capsfilter, find_device, link_many, make, set_prop
+from .i18n import tr
+
+TEXT_PADDING = 12
+TYPES = ["screen", "window", "browser", "webcam", "image", "color", "text"]
+CAPTURE_TYPES = ("screen", "window")
+
+
+def type_label(kind):
+    return {
+        "screen": tr("Screen Capture"),
+        "window": tr("Window Capture"),
+        "browser": tr("Browser"),
+        "webcam": tr("Video Capture Device"),
+        "image": tr("Image"),
+        "color": tr("Color Source"),
+        "text": tr("Text"),
+    }.get(kind, kind)
+
+
+def default_settings(kind, width, height):
+    if kind in CAPTURE_TYPES:
+        return {"cursor": True, "restore_token": ""}
+    if kind == "browser":
+        return {"url": "https://", "width": width, "height": height, "fps": 30, "css": "", "muted": False}
+    if kind == "webcam":
+        return {"device": "", "path": "", "resolution": "Auto", "fps": "Auto"}
+    if kind == "image":
+        return {"path": ""}
+    if kind == "color":
+        return {"color": "#ff2a2a35", "width": width, "height": height}
+    if kind == "text":
+        return {
+            "text": "Orbit",
+            "family": "Sans",
+            "size": 72,
+            "bold": True,
+            "italic": False,
+            "color": "#ffffffff",
+            "outline": True,
+            "width": 320,
+            "height": 120,
+        }
+    return {}
+
+
+def argb(text):
+    value = text.lstrip("#")
+    if len(value) == 6:
+        value = "ff" + value
+    return int(value, 16) & 0xFFFFFFFF
+
+
+def _queue():
+    return make("queue", leaky="downstream", max_size_buffers=2, max_size_bytes=0, max_size_time=0)
+
+
+def _tail():
+    return make("videoconvert", n_threads=0), _queue()
+
+
+def _bin(sid, elements, output):
+    bin_ = Gst.Bin.new(f"src-{sid}")
+    for element in elements:
+        bin_.add(element)
+    bin_.add_pad(Gst.GhostPad.new("src", output.get_static_pad("src")))
+    return bin_
+
+
+def _linear(sid, elements):
+    bin_ = _bin(sid, elements, elements[-1])
+    link_many(*elements)
+    return bin_
+
+
+def _decoded(sid, head, after):
+    decoder = make("decodebin")
+    bin_ = _bin(sid, head + [decoder] + after, after[-1])
+    link_many(*(head + [decoder]))
+    link_many(*after)
+    sink = after[0].get_static_pad("sink")
+
+    def on_pad(_decoder, pad):
+        if sink.is_linked():
+            return
+        caps = pad.get_current_caps() or pad.query_caps(None)
+        if caps and caps.get_size() and caps.get_structure(0).get_name().startswith("video/"):
+            pad.link(sink)
+
+    decoder.connect("pad-added", on_pad)
+    return bin_
+
+
+def pipewire_bin(sid, fd, node_id):
+    source = make("pipewiresrc", fd=fd, path=str(node_id), do_timestamp=True, always_copy=True,
+                  keepalive_time=1000)
+    convert, queue = _tail()
+    return _linear(sid, [source, convert, queue])
+
+
+def appsrc_bin(sid, width, height, fps):
+    source = make("appsrc", is_live=True, format="time", do_timestamp=True, block=False,
+                  caps=Gst.Caps.from_string(
+                      f"video/x-raw,format=BGRA,width={width},height={height},framerate={fps}/1"))
+    set_prop(source, "max-buffers", 2)
+    set_prop(source, "leaky-type", "downstream")
+    return _linear(sid, [source, _queue()]), source
+
+
+def webcam_bin(sid, settings):
+    device = find_device("Video/Source", settings.get("device", ""))
+    source = device.create_element(None) if device else None
+    if source is None:
+        source = make("v4l2src")
+        if settings.get("path"):
+            set_prop(source, "device", settings["path"])
+    head = [source]
+    parts = []
+    resolution = str(settings.get("resolution", "Auto"))
+    if resolution != "Auto" and "x" in resolution:
+        w, h = resolution.lower().split("x", 1)
+        parts.append(f"width={int(w)},height={int(h)}")
+    fps = str(settings.get("fps", "Auto"))
+    if fps != "Auto":
+        parts.append(f"framerate={int(fps)}/1")
+    if parts:
+        spec = ",".join(parts)
+        head.append(capsfilter(f"image/jpeg,{spec}; video/x-raw,{spec}"))
+    convert, queue = _tail()
+    return _decoded(sid, head, [convert, queue])
+
+
+def image_bin(sid, settings):
+    path = settings.get("path", "")
+    if not path:
+        raise PipelineError(tr("No image file selected"))
+    source = make("filesrc", location=path)
+    first = make("videoconvert")
+    freeze = make("imagefreeze", is_live=True)
+    convert, queue = _tail()
+    return _decoded(sid, [source], [first, freeze, convert, queue])
+
+
+def _bgra(settings, fps):
+    return capsfilter(
+        f"video/x-raw,format=BGRA,width={int(settings['width'])},height={int(settings['height'])},framerate={fps}/1"
+    )
+
+
+def color_bin(sid, settings, fps):
+    source = make("videotestsrc", is_live=True, pattern="solid-color", foreground_color=argb(settings["color"]))
+    return _linear(sid, [source, _bgra(settings, fps), _queue()])
+
+
+def font_description(settings):
+    styles = [name for key, name in (("bold", "Bold"), ("italic", "Italic")) if settings.get(key)]
+    parts = [f"{settings.get('family', 'Sans')},", *styles, f"{int(settings.get('size', 48))}px"]
+    return " ".join(parts)
+
+
+def text_bin(sid, settings, fps):
+    source = make("videotestsrc", is_live=True, pattern="solid-color", foreground_color=0)
+    overlay = make(
+        "textoverlay",
+        text=settings.get("text", ""),
+        font_desc=font_description(settings),
+        color=argb(settings.get("color", "#ffffffff")),
+        halignment="left",
+        valignment="top",
+        line_alignment="left",
+        xpad=TEXT_PADDING,
+        ypad=TEXT_PADDING,
+        auto_resize=False,
+        wrap_mode="none",
+        draw_outline=bool(settings.get("outline", True)),
+        draw_shadow=False,
+        shaded_background=False,
+    )
+    return _linear(sid, [source, _bgra(settings, fps), overlay, _queue()])
+
+
+def build(item, fps):
+    kind = item["type"]
+    sid = item["id"]
+    settings = item["settings"]
+    if kind == "webcam":
+        return webcam_bin(sid, settings)
+    if kind == "image":
+        return image_bin(sid, settings)
+    if kind == "color":
+        return color_bin(sid, settings, fps)
+    if kind == "text":
+        return text_bin(sid, settings, fps)
+    raise PipelineError(tr("Unknown source type {kind}", kind=kind))
+
+
+def audio_bin(channel):
+    source = make("pulsesrc")
+    device = capture_device(channel["kind"], channel.get("device", ""))
+    if device:
+        set_prop(source, "device", device)
+    set_prop(source, "provide-clock", False)
+    set_prop(source, "client-name", "Orbit")
+    convert = make("audioconvert")
+    resample = make("audioresample")
+    caps = capsfilter("audio/x-raw,rate=48000,channels=2")
+    volume = make("volume", f"vol-{channel['id']}")
+    volume.set_property("volume", gain_to_volume(float(channel.get("gain", 0.0))))
+    volume.set_property("mute", bool(channel.get("muted")))
+    level = make("level", f"level-{channel['id']}", interval=50_000_000, post_messages=True)
+    queue = make("queue", leaky="downstream", max_size_buffers=0, max_size_bytes=0, max_size_time=300_000_000)
+    elements = [source, convert, resample, caps, volume, level, queue]
+    bin_ = Gst.Bin.new(f"audio-{channel['id']}")
+    for element in elements:
+        bin_.add(element)
+    link_many(*elements)
+    bin_.add_pad(Gst.GhostPad.new("src", queue.get_static_pad("src")))
+    return bin_, volume
