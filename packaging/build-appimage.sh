@@ -25,8 +25,10 @@ mkdir -p "$BUILD/recipe" "$BUILD/wheel" "$ROOT/dist"
 cp "$ROOT/packaging/appimage/"* "$BUILD/recipe/"
 cp "$ROOT/data/orbit.png" "$BUILD/recipe/de.newtox.Orbit.png"
 {
-    ls "$BUILD"/wheel/*.whl
+    ls "$BUILD"/wheel/pycairo-*.whl
+    ls "$BUILD"/wheel/pygobject-*.whl
     echo "PySide6"
+    ls "$BUILD"/wheel/orbit_broadcast_studio-*.whl
 } > "$BUILD/recipe/requirements.txt"
 
 ARGS=(-p "$PYTHON_VERSION" --no-packaging)
@@ -34,6 +36,14 @@ if [ -n "${BASE_IMAGE:-}" ]; then
     ARGS+=(-b "$BASE_IMAGE")
 fi
 (cd "$BUILD" && "$PYTHON" -m python_appimage build app "${ARGS[@]}" recipe)
+BUILT="$(find "$BUILD" -maxdepth 1 -type d -name "*-x86_64" | head -n1)"
+if [ -z "$BUILT" ]; then
+    echo "python-appimage did not create an AppDir"
+    exit 1
+fi
+if [ "$BUILT" != "$APPDIR" ]; then
+    mv "$BUILT" "$APPDIR"
+fi
 
 SITE="$(echo "$APPDIR"/opt/python*/lib/python*/site-packages)"
 PYSIDE="$SITE/PySide6"
@@ -62,11 +72,32 @@ for mod in Qt3D QtBluetooth QtCharts QtDataVisualization QtDesigner QtGraphs QtH
 done
 find "$APPDIR" -name "__pycache__" -type d -prune -exec rm -rf {} +
 
-missing="$(find "$SITE/PySide6" "$SITE/gi" "$SITE/cairo" -name "*.so*" -type f -print0 \
-    | xargs -0 -n1 env LD_LIBRARY_PATH="$QT/lib" ldd 2>/dev/null | grep "not found" | grep -i "qt6" | sort -u || true)"
-if [ -n "$missing" ]; then
-    echo "Removed Qt libraries that are still needed:"
-    echo "$missing"
+rm -rf "$QT/qml" "$QT/plugins/geoservices"
+
+broken() {
+    LD_LIBRARY_PATH="$QT/lib" ldd "$1" 2>/dev/null | grep "not found" | grep -qi "qt6"
+}
+
+while true; do
+    removed=0
+    while IFS= read -r -d '' file; do
+        if broken "$file"; then
+            rm -f "$file"
+            removed=1
+        fi
+    done < <(find "$QT/lib" "$QT/plugins" "$PYSIDE" -maxdepth 3 -name "*.so*" -type f -print0)
+    [ "$removed" = 0 ] && break
+done
+
+needed=(QtCore QtGui QtWidgets QtSvg QtNetwork QtWebChannel QtWebEngineCore QtWebEngineWidgets)
+for mod in "${needed[@]}"; do
+    if ! ls "$PYSIDE/$mod".*.so >/dev/null 2>&1; then
+        echo "Needed module $mod was removed"
+        exit 1
+    fi
+done
+if [ ! -x "$QT/libexec/QtWebEngineProcess" ] || broken "$QT/libexec/QtWebEngineProcess"; then
+    echo "QtWebEngineProcess is missing or broken"
     exit 1
 fi
 
