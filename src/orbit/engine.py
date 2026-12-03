@@ -6,10 +6,10 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 
-from . import browser, sources, transitions
+from . import browser, filters, sources, transitions
 from .audio import gain_to_volume
 from .constants import PREVIEW_FPS
-from .gst import GLib, Gst, PipelineError, capsfilter, link_many, make, request_pad
+from .gst import GLib, Gst, PipelineError, capsfilter, link_many, make, request_pad, set_prop
 from .i18n import tr
 from .portal import MONITOR, WINDOW, ScreenCastRequest
 
@@ -17,10 +17,11 @@ _NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:e[-+]?\d+)?")
 
 
 class Slot:
-    def __init__(self, bin_, pad, feed=None):
+    def __init__(self, bin_, pad, feed=None, states=None):
         self.bin = bin_
         self.pad = pad
         self.feed = feed
+        self.states = states or {}
 
 
 class Engine(QObject):
@@ -32,6 +33,7 @@ class Engine(QObject):
     tokenChanged = Signal(str)
     error = Signal(str)
     transitionFinished = Signal()
+    rendererFallback = Signal(str)
 
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
@@ -56,6 +58,9 @@ class Engine(QObject):
         self.transition_timer.setInterval(16)
         self.transition_timer.timeout.connect(self._step_transition)
 
+    def gpu(self):
+        return self.cfg["video"].get("renderer", "cpu") == "gpu"
+
     def canvas(self):
         video = self.cfg["video"]
         return int(video["width"]), int(video["height"]), int(video["fps"])
@@ -63,7 +68,17 @@ class Engine(QObject):
     def start(self):
         self._build()
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            if self.gpu():
+                self.stop()
+                self.cfg["video"]["renderer"] = "cpu"
+                self.rendererFallback.emit(tr("OpenGL is not available"))
+                self._build()
+                if self.pipeline.set_state(Gst.State.PLAYING) != Gst.StateChangeReturn.FAILURE:
+                    return self._populate()
             raise PipelineError(tr("The pipeline could not be started"))
+        self._populate()
+
+    def _populate(self):
         for channel in self.cfg["audio"]:
             self.add_audio(channel)
         for scene in self.cfg["scenes"]:
@@ -138,8 +153,15 @@ class Engine(QObject):
 
         background = make("videotestsrc", is_live=True, pattern="black")
         background_caps = capsfilter(f"video/x-raw,width={width},height={height},framerate={fps}/1")
-        comp = make("compositor", background="black", ignore_inactive_pads=True)
-        comp_caps = capsfilter(f"video/x-raw,width={width},height={height},framerate={fps}/1,pixel-aspect-ratio=1/1")
+        size = f"width={width},height={height},framerate={fps}/1,pixel-aspect-ratio=1/1"
+        if self.gpu():
+            comp = make("glvideomixer", background="black", ignore_inactive_pads=True)
+            background_chain = [background, background_caps, make("glupload"), make("glcolorconvert")]
+            mixer_chain = [comp, capsfilter(f"video/x-raw(memory:GLMemory),{size}"), make("gldownload")]
+        else:
+            comp = make("compositor", background="black", ignore_inactive_pads=True)
+            background_chain = [background, background_caps]
+            mixer_chain = [comp, capsfilter(f"video/x-raw,{size}")]
         tee = make("tee", allow_not_linked=True)
 
         preview_queue = make("queue", leaky="downstream", max_size_buffers=1, max_size_bytes=0, max_size_time=0)
@@ -147,6 +169,7 @@ class Engine(QObject):
         preview_scale = make("videoscale")
         preview_convert = make("videoconvert", n_threads=0)
         preview_caps = capsfilter(self._preview_caps_string())
+        set_prop(preview_caps, "caps-change-mode", "delayed")
         preview_sink = make("appsink", emit_signals=True, sync=False, max_buffers=1, drop=True)
 
         out_queue = make("queue", leaky="downstream", max_size_buffers=8, max_size_bytes=0, max_size_time=0)
@@ -163,19 +186,20 @@ class Engine(QObject):
         audio_sink = make("appsink", emit_signals=True, sync=False, max_buffers=0, drop=False)
 
         for element in (
-            background, background_caps, comp, comp_caps, tee,
+            *background_chain, *mixer_chain[1:], comp, tee,
             preview_queue, preview_rate, preview_scale, preview_convert, preview_caps, preview_sink,
             out_queue, out_convert, out_caps, out_sink,
             silence, silence_caps, amix, mix_caps, mix_convert, audio_caps, audio_sink,
         ):
             pipeline.add(element)
 
-        link_many(background, background_caps)
+        link_many(*background_chain)
         background_pad = request_pad(comp, "sink_%u")
-        background_caps.get_static_pad("src").link(background_pad)
+        background_chain[-1].get_static_pad("src").link(background_pad)
         background_pad.set_property("zorder", 0)
-        link_many(comp, comp_caps, tee)
+        link_many(*mixer_chain, tee)
         link_many(tee, preview_queue, preview_rate, preview_scale, preview_convert, preview_caps, preview_sink)
+        preview_queue.get_static_pad("src").add_probe(Gst.PadProbeType.EVENT_UPSTREAM, self._keep_mixer_caps)
         link_many(tee, out_queue, out_convert, out_caps, out_sink)
         link_many(silence, silence_caps, amix, mix_caps, mix_convert, audio_caps, audio_sink)
 
@@ -191,6 +215,12 @@ class Engine(QObject):
         self.comp = comp
         self.amix = amix
         self.preview_caps = preview_caps
+
+    def _keep_mixer_caps(self, _pad, info):
+        event = info.get_event()
+        if event is not None and event.type == Gst.EventType.RECONFIGURE:
+            return Gst.PadProbeReturn.DROP
+        return Gst.PadProbeReturn.OK
 
     def _on_preview(self, sink):
         sample = sink.emit("pull-sample")
@@ -249,7 +279,7 @@ class Engine(QObject):
             if item["type"] == "browser":
                 self._attach_browser(item)
             else:
-                self._attach(sid, sources.build(item, self.canvas()[2]))
+                self._attach(sid, sources.build(item, self.canvas()[2]), item=item)
         except PipelineError as exc:
             self.sourceFailed.emit(sid, str(exc))
 
@@ -270,6 +300,13 @@ class Engine(QObject):
         self.add_source(item)
         self.apply_layout()
 
+    def update_filters(self, item):
+        slot = self.slots.get(item["id"])
+        if slot is not None:
+            for flt in filters.active(item):
+                filters.apply(slot.bin, flt, slot.states)
+        self.apply_layout()
+
     def reload_browser(self, sid):
         slot = self.slots.get(sid)
         if slot is not None and slot.feed is not None:
@@ -282,7 +319,7 @@ class Engine(QObject):
         fps = max(1, min(int(settings.get("fps", 30)), self.canvas()[2]))
         bin_, appsrc = sources.appsrc_bin(item["id"], int(settings["width"]), int(settings["height"]), fps)
         feed = browser.BrowserFeed(settings, appsrc, self)
-        self._attach(item["id"], bin_, feed)
+        self._attach(item["id"], bin_, feed, item)
 
     def _next_portal(self):
         if self.portal_busy is not None or not self.portal_queue:
@@ -324,13 +361,18 @@ class Engine(QObject):
 
     def _attach_pipewire(self, item, portal):
         try:
-            self._attach(item["id"], sources.pipewire_bin(item["id"], os.dup(portal.fd), portal.node_id))
+            self._attach(item["id"], sources.pipewire_bin(item["id"], os.dup(portal.fd), portal.node_id), item=item)
         except PipelineError as exc:
             self.sourceFailed.emit(item["id"], str(exc))
 
-    def _attach(self, sid, bin_, feed=None):
+    def _attach(self, sid, bin_, feed=None, item=None):
         if sid in self.slots:
             self._detach(sid)
+        states = {}
+        if item is not None:
+            sources.attach_filters(bin_, item, states)
+        if self.gpu():
+            sources.attach_gpu(bin_)
         self.pipeline.add(bin_)
         pad = request_pad(self.comp, "sink_%u")
         pad.set_property("alpha", 0.0)
@@ -342,7 +384,7 @@ class Engine(QObject):
             if feed is not None:
                 feed.stop()
             raise PipelineError(tr("The source could not be connected to the compositor"))
-        self.slots[sid] = Slot(bin_, pad, feed)
+        self.slots[sid] = Slot(bin_, pad, feed, states)
         self.apply_layout()
         if not bin_.sync_state_with_parent():
             self._detach(sid)
@@ -437,7 +479,7 @@ class Engine(QObject):
         for index, scene in enumerate(self.cfg["scenes"]):
             count = len(scene["sources"])
             if index == active:
-                alpha, dx, base = new_alpha, new_dx, 10000
+                alpha, dx, base = new_alpha, new_dx, 2000
             elif index == old_scene:
                 alpha, dx, base = old_alpha, old_dx, 1000
             else:
@@ -447,7 +489,7 @@ class Engine(QObject):
                 if slot is None:
                     continue
                 pad = slot.pad
-                shown = alpha if item.get("visible", True) else 0.0
+                shown = alpha * filters.opacity(item) if item.get("visible", True) else 0.0
                 pad.set_property("xpos", int(item["x"]) + dx)
                 pad.set_property("ypos", int(item["y"]))
                 pad.set_property("width", max(0, int(item["w"])))
@@ -532,6 +574,9 @@ class Engine(QObject):
         kind = message.type
         if kind == Gst.MessageType.ERROR:
             err, _debug = message.parse_error()
+            if self.gpu() and self._is_gl(message.src):
+                GLib.idle_add(self._fallback_to_cpu, err.message)
+                return
             kind, owner = self._owner(message.src)
             if kind == "source":
                 if self._first_report(owner):
@@ -549,6 +594,18 @@ class Engine(QObject):
                 name = message.src.get_name() or ""
                 if name.startswith("level-"):
                     self.level.emit(name[6:], self._peaks(structure))
+
+    def _is_gl(self, obj):
+        factory = obj.get_factory() if isinstance(obj, Gst.Element) else None
+        return factory is not None and factory.get_name().startswith("gl")
+
+    def _fallback_to_cpu(self, message):
+        if not self.gpu():
+            return False
+        self.cfg["video"]["renderer"] = "cpu"
+        self.restart()
+        self.rendererFallback.emit(message)
+        return False
 
     def _drop_failed(self, sid):
         self._detach(sid)

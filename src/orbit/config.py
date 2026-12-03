@@ -15,7 +15,7 @@ DEFAULT_AUDIO = [
 DEFAULTS = {
     "language": "",
     "theme": "dark",
-    "video": {"width": 1920, "height": 1080, "fps": 60},
+    "video": {"width": 1920, "height": 1080, "fps": 60, "renderer": "gpu"},
     "recording": {
         "path": str(Path.home() / "Videos"),
         "format": "mkv",
@@ -30,12 +30,13 @@ DEFAULTS = {
     },
     "audio": DEFAULT_AUDIO,
     "transition": {"kind": "fade", "duration": 300},
+    "hotkeys": {"enabled": False},
     "scenes": [{"name": "Scene 1", "sources": []}],
     "current_scene": 0,
     "window": {},
 }
 
-ITEM_DEFAULTS = {"x": 0, "y": 0, "w": 0, "h": 0, "visible": True, "locked": False}
+ITEM_DEFAULTS = {"x": 0, "y": 0, "w": 0, "h": 0, "visible": True, "locked": False, "filters": []}
 
 
 def new_id():

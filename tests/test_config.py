@@ -5,7 +5,7 @@ from orbit import config
 
 def test_merge_keeps_user_values_and_adds_defaults():
     merged = config.merge(config.DEFAULTS, {"video": {"fps": 30}})
-    assert merged["video"] == {"width": 1920, "height": 1080, "fps": 30}
+    assert merged["video"] == {"width": 1920, "height": 1080, "fps": 30, "renderer": "gpu"}
     assert merged["transition"]["kind"] == "fade"
 
 
