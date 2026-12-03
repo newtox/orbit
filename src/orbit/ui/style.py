@@ -130,9 +130,11 @@ QSlider::handle:horizontal { background: white; border: 3px solid $accent; width
     margin: -6px 0; border-radius: 9px; }
 
 QCheckBox { spacing: 8px; }
-QCheckBox::indicator { width: 16px; height: 16px; border-radius: 5px; border: 1px solid $border; background: $base; }
-QCheckBox::indicator:hover { border-color: $accent; }
-QCheckBox::indicator:checked { background: $accent; border-color: $accent; }
+QCheckBox::indicator, QListWidget::indicator { width: 16px; height: 16px; border-radius: 5px;
+    border: 1px solid $border; background: $base; }
+QCheckBox::indicator:hover, QListWidget::indicator:hover { border-color: $accent; }
+QCheckBox::indicator:checked, QListWidget::indicator:checked { background: $accent; border-color: $accent;
+    image: url($res/check.svg); }
 
 QListWidget { background: $base; color: $text; border: 1px solid $border; border-radius: 12px; padding: 4px;
     outline: 0; }
