@@ -1,3 +1,4 @@
+from . import filters
 from .audio import capture_device, gain_to_volume
 from .gst import Gst, PipelineError, capsfilter, find_device, link_many, make, set_prop
 from .i18n import tr
@@ -178,6 +179,32 @@ def text_bin(sid, settings, fps):
         shaded_background=False,
     )
     return _linear(sid, [source, _bgra(settings, fps), overlay, _queue()])
+
+
+def _append(bin_, chain):
+    ghost = bin_.get_static_pad("src")
+    last = ghost.get_target().get_parent_element()
+    ghost.set_target(None)
+    for element in chain:
+        bin_.add(element)
+    link_many(last, *chain)
+    ghost.set_target(chain[-1].get_static_pad("src"))
+
+
+def attach_filters(bin_, item, states):
+    active = filters.active(item)
+    chain = []
+    for flt in active:
+        chain += filters.build(flt, states)
+    if not chain:
+        return
+    _append(bin_, chain + [make("videoconvert", n_threads=0), _queue()])
+    for flt in active:
+        filters.apply(bin_, flt, states)
+
+
+def attach_gpu(bin_):
+    _append(bin_, [make("glupload"), make("glcolorconvert")])
 
 
 def build(item, fps):
