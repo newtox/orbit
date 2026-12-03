@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PYTHON_VERSION="${PYTHON_VERSION:-3.12}"
+VERSION="$(python3 -c "import re; print(re.search(r'__version__ = \"(.+)\"', open('$ROOT/src/orbit/__init__.py').read()).group(1))")"
+BUILD="$ROOT/build/appimage"
+APPDIR="$BUILD/Orbit-x86_64"
+OUT="$ROOT/dist/Orbit-$VERSION-x86_64.AppImage"
+PYGOBJECT_VERSION="${PYGOBJECT_VERSION:-3.52.4}"
+APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+PYTHON="${PYTHON:-python$PYTHON_VERSION}"
+
+if ! "$PYTHON" -c "import python_appimage" 2>/dev/null; then
+    "$PYTHON" -m pip install --user python-appimage
+fi
+
+rm -rf "$BUILD"
+mkdir -p "$BUILD/recipe" "$BUILD/wheel" "$ROOT/dist"
+
+"$PYTHON" -m pip wheel --no-deps -w "$BUILD/wheel" "$ROOT"
+"$PYTHON" -m pip wheel --no-cache-dir --no-deps -w "$BUILD/wheel" pycairo
+"$PYTHON" -m pip wheel --no-cache-dir --no-deps -w "$BUILD/wheel" "PyGObject==$PYGOBJECT_VERSION" \
+    --config-settings=setup-args=-Dpycairo=enabled
+cp "$ROOT/packaging/appimage/"* "$BUILD/recipe/"
+cp "$ROOT/data/orbit.png" "$BUILD/recipe/de.newtox.Orbit.png"
+{
+    ls "$BUILD"/wheel/*.whl
+    echo "PySide6"
+} > "$BUILD/recipe/requirements.txt"
+
+ARGS=(-p "$PYTHON_VERSION" --no-packaging)
+if [ -n "${BASE_IMAGE:-}" ]; then
+    ARGS+=(-b "$BASE_IMAGE")
+fi
+(cd "$BUILD" && "$PYTHON" -m python_appimage build app "${ARGS[@]}" recipe)
+
+SITE="$(echo "$APPDIR"/opt/python*/lib/python*/site-packages)"
+PYSIDE="$SITE/PySide6"
+QT="$PYSIDE/Qt"
+
+rm -rf "$SITE"/pip "$SITE"/pip-*.dist-info
+rm -rf "$QT/metatypes" "$PYSIDE/include" "$PYSIDE/typesystems" "$PYSIDE/scripts" "$PYSIDE/glue" "$PYSIDE/doc"
+find "$QT/translations" -maxdepth 1 -type f ! -name "qtbase_de.qm" ! -name "qtbase_en.qm" -delete 2>/dev/null || true
+rm -rf "$QT/plugins/designer" "$QT/plugins/qmltooling" "$QT/plugins/sqldrivers" "$QT/plugins/sceneparsers" \
+       "$QT/plugins/geometryloaders" "$QT/plugins/renderers" "$QT/plugins/assetimporters" \
+       "$QT/plugins/wayland-graphics-integration-server" "$QT/plugins/egldeviceintegrations" \
+       "$QT/plugins/printsupport" "$QT/plugins/multimedia" "$QT/plugins/sensors" "$QT/plugins/texttospeech" \
+       "$QT/plugins/position" "$QT/plugins/canbus" "$QT/plugins/webview"
+rm -f "$QT/plugins/platforms/"libqeglfs* "$QT/plugins/platforms/"libqlinuxfb* \
+      "$QT/plugins/platforms/"libqvnc* "$QT/plugins/platforms/"libqvkkhrdisplay*
+find "$PYSIDE" -maxdepth 1 -type f \( -name "*.pyi" -o \( -perm -u+x ! -name "*.so*" \) \) -delete
+for mod in 3D Bluetooth Charts DataVisualization Designer Graphs Help Location Multimedia Nfc Pdf Quick3D \
+           RemoteObjects Scxml Sensors SerialBus SerialPort Sql SpatialAudio StateMachine Test TextToSpeech \
+           UiTools VirtualKeyboard WebSockets WebView WaylandCompositor HttpServer; do
+    rm -f "$QT/lib/libQt6$mod"*
+done
+for mod in Qt3D QtBluetooth QtCharts QtDataVisualization QtDesigner QtGraphs QtHelp QtLocation QtMultimedia \
+           QtNfc QtPdf QtQuick3D QtRemoteObjects QtScxml QtSensors QtSerialBus QtSerialPort QtSql QtSpatialAudio \
+           QtStateMachine QtTest QtTextToSpeech QtUiTools QtWebSockets QtWebView QtHttpServer; do
+    rm -f "$PYSIDE/$mod"*
+done
+find "$APPDIR" -name "__pycache__" -type d -prune -exec rm -rf {} +
+
+missing="$(find "$SITE/PySide6" "$SITE/gi" "$SITE/cairo" -name "*.so*" -type f -print0 \
+    | xargs -0 -n1 env LD_LIBRARY_PATH="$QT/lib" ldd 2>/dev/null | grep "not found" | grep -i "qt6" | sort -u || true)"
+if [ -n "$missing" ]; then
+    echo "Removed Qt libraries that are still needed:"
+    echo "$missing"
+    exit 1
+fi
+
+ln -sfn de.newtox.Orbit.png "$APPDIR/.DirIcon"
+for wrapper in "$APPDIR"/usr/bin/python*; do
+    if [ -f "$wrapper" ] && head -c 2 "$wrapper" | grep -q '#!'; then
+        sed -i 's|^"\$APPDIR/opt/python|exec "$APPDIR/opt/python|' "$wrapper"
+    fi
+done
+
+if [ -n "${NO_PACKAGING:-}" ]; then
+    echo "AppDir left in $APPDIR"
+    exit 0
+fi
+
+TOOL="${APPIMAGETOOL:-$BUILD/appimagetool}"
+if [ ! -x "$TOOL" ]; then
+    curl -fsSL -o "$TOOL" "$APPIMAGETOOL_URL"
+    chmod +x "$TOOL"
+fi
+
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" "$OUT"
+chmod +x "$OUT"
+echo "Built $OUT"

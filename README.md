@@ -71,6 +71,27 @@ sudo dnf install python3-pyside6 python3-gobject python3-cairo python3-gstreamer
 
 ## Installation
 
+### AppImage (recommended)
+
+1. Install GStreamer and its plugins from your distribution (Python, Qt, WebEngine, PyGObject and pycairo are bundled):
+
+   ```bash
+   sudo dnf install gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
+       gstreamer1-plugins-ugly gstreamer1-libav pipewire-gstreamer
+   ```
+
+2. Download `Orbit-<version>-x86_64.AppImage` from the [latest release](https://github.com/newtox/orbit/releases/latest)
+3. Make it executable and start it:
+
+```bash
+chmod +x Orbit-*-x86_64.AppImage
+./Orbit-*-x86_64.AppImage
+```
+
+The AppImage needs GLib 2.80 or newer (Fedora/Nobara 40+, Ubuntu 24.04+). Run it with `--check` to see which features are available on your system.
+
+### Install script (Fedora/Nobara)
+
 ```bash
 git clone https://github.com/newtox/orbit.git
 cd orbit
@@ -123,6 +144,8 @@ pip install pytest ruff
 ruff check .
 pytest
 ```
+
+Build the AppImage locally with `./packaging/build-appimage.sh` (needs `libgirepository-2.0-dev`, `libcairo2-dev` and `pkg-config`). Pushing a `v*` tag builds it on GitHub Actions and publishes a release.
 
 ## Not included (yet)
 

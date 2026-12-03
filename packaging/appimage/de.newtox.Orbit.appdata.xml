@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>de.newtox.Orbit</id>
+  <name>Orbit Broadcast Studio</name>
+  <summary>Recording and streaming studio in the style of OBS</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>CC-BY-NC-SA-4.0</project_license>
+  <description>
+    <p>
+      Scenes, screen capture, browser overlays, webcam, text and images are mixed live on the GPU
+      and recorded or streamed to Twitch, YouTube or any RTMP server. Screen capture remembers the
+      portal permission, so KDE does not ask on every start.
+    </p>
+  </description>
+  <launchable type="desktop-id">de.newtox.Orbit.desktop</launchable>
+  <url type="homepage">https://github.com/newtox/orbit</url>
+  <developer id="io.github.newtox">
+    <name>Justin</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+</component>
