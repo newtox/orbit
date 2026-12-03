@@ -1,0 +1,93 @@
+import os
+import signal
+import sys
+
+from . import config, portal
+from .constants import APP_ID, APP_TITLE, CONFIG_FILE, DESKTOP_ID
+from .gst import GLib, Gst, has
+from .i18n import tr
+
+REQUIRED = ["compositor", "audiomixer", "appsink", "appsrc", "videoconvert", "videoscale", "videorate",
+            "videotestsrc", "audiotestsrc", "tee", "queue", "pulsesrc"]
+
+OPTIONAL = {
+    "pipewiresrc": "pipewire-gstreamer",
+    "textoverlay": "gstreamer1-plugins-base",
+    "imagefreeze": "gstreamer1-plugins-good",
+    "matroskamux": "gstreamer1-plugins-good",
+    "flvmux": "gstreamer1-plugins-good",
+    "h264parse": "gstreamer1-plugins-bad-free",
+}
+
+
+def install_glib_pump(app):
+    from PySide6.QtCore import QAbstractEventDispatcher, QTimer
+
+    dispatcher = QAbstractEventDispatcher.instance()
+    if dispatcher is not None and "Glib" in dispatcher.metaObject().className():
+        return None
+    context = GLib.MainContext.default()
+
+    def pump():
+        while context.pending():
+            context.iteration(False)
+
+    timer = QTimer(app)
+    timer.setInterval(5)
+    timer.timeout.connect(pump)
+    timer.start()
+    return timer
+
+
+def run(argv):
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--autoplay-policy=no-user-gesture-required")
+    Gst.init(None)
+    from PySide6 import QtGui, QtWidgets
+
+    from .ui.icons import app_icon
+    from .ui.style import apply_theme
+    from .ui.window import MainWindow
+
+    try:
+        from PySide6 import QtWebEngineCore
+    except ImportError:
+        QtWebEngineCore = None
+    if QtWebEngineCore is not None:
+        from PySide6.QtCore import QCoreApplication, Qt
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    app = QtWidgets.QApplication(argv)
+    app.setApplicationName(APP_ID)
+    app.setApplicationDisplayName(APP_TITLE)
+    app.setDesktopFileName(DESKTOP_ID)
+    app.setWindowIcon(QtGui.QIcon(QtGui.QPixmap.fromImage(app_icon())))
+    install_glib_pump(app)
+
+    first_start = not CONFIG_FILE.exists()
+    cfg = config.load()
+    if first_start:
+        cfg["scenes"][0]["name"] = tr("Scene {n}", n=1)
+    apply_theme(app, cfg["theme"])
+
+    missing = [name for name in REQUIRED if not has(name)]
+    if missing:
+        QtWidgets.QMessageBox.critical(
+            None, APP_TITLE,
+            tr("These GStreamer elements are missing:\n\n{names}\n\nInstall gstreamer1-plugins-base, -good and "
+               "-bad-free.", names="\n".join(missing)))
+        return 1
+    optional = [f"{name}  →  {package}" for name, package in OPTIONAL.items() if not has(name)]
+    if optional:
+        QtWidgets.QMessageBox.warning(
+            None, APP_TITLE,
+            tr("Some features are unavailable because packages are missing:\n\n{names}", names="\n".join(optional)))
+
+    portal.register_app(DESKTOP_ID)
+    window = MainWindow(cfg)
+    window.show()
+    return app.exec()
+
+
+def main():
+    return run(sys.argv)

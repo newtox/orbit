@@ -1,0 +1,44 @@
+import argparse
+import sys
+
+from . import __version__
+from .config import load_language
+from .constants import APP_ID, APP_TITLE
+from .i18n import set_language, tr
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog=APP_ID,
+        description=tr("Scenes, screen capture, browser overlays, recording and streaming for Linux."),
+    )
+    parser.add_argument("--version", action="version", version=f"{APP_TITLE} {__version__}")
+    return parser
+
+
+def report(text):
+    print(text, file=sys.stderr)
+    try:
+        from PySide6 import QtWidgets
+    except ImportError:
+        return
+    report.app = QtWidgets.QApplication(sys.argv)
+    QtWidgets.QMessageBox.critical(None, APP_TITLE, text)
+
+
+def main():
+    if not sys.platform.startswith("linux"):
+        print(tr("{app} only runs on Linux.", app=APP_TITLE), file=sys.stderr)
+        return 1
+    set_language(load_language())
+    build_parser().parse_known_args()
+    try:
+        from .app import run
+    except (ImportError, ValueError, OSError) as e:
+        report(tr("Missing dependency: {error}\n\nSee the README for installation.", error=e))
+        return 1
+    return run(sys.argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

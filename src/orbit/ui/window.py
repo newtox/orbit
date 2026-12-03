@@ -1,0 +1,876 @@
+import copy
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from .. import __version__, browser, config
+from ..constants import APP_TITLE, REPO_URL
+from ..engine import Engine
+from ..gst import PipelineError
+from ..i18n import available_languages, tr
+from ..outputs import Output
+from ..sources import CAPTURE_TYPES, TYPES, default_settings, type_label
+from ..sysinfo import CpuMeter
+from ..transitions import KINDS
+from .dialogs import AudioChannelDialog, SettingsDialog, SourceDialog, measure_text
+from .icons import TYPE_ICONS, icon
+from .mixer import MixerPanel
+from .preview import Preview
+from .style import COLORS, apply_theme
+from .widgets import card, tool
+
+ID_ROLE = QtCore.Qt.ItemDataRole.UserRole
+
+
+def transition_label(kind):
+    return {
+        "cut": tr("Cut"),
+        "fade": tr("Fade"),
+        "fade_black": tr("Fade to black"),
+        "slide": tr("Slide"),
+    }[kind]
+
+
+class SourceRow(QtWidgets.QWidget):
+    visibilityToggled = QtCore.Signal(str, bool)
+    lockToggled = QtCore.Signal(str, bool)
+
+    def __init__(self, item):
+        super().__init__()
+        self.item = item
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(6, 2, 4, 2)
+        layout.setSpacing(8)
+        self.type_icon = QtWidgets.QLabel()
+        layout.addWidget(self.type_icon)
+        self.name = QtWidgets.QLabel(item["name"])
+        self.name.setMinimumWidth(20)
+        self.name.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        layout.addWidget(self.name, 1)
+        self.eye = tool("eye", tr("Show/hide"), checkable=True)
+        self.eye.setChecked(item.get("visible", True))
+        self.lock = tool("lock", tr("Lock position"), checkable=True)
+        self.lock.setChecked(item.get("locked", False))
+        layout.addWidget(self.eye)
+        layout.addWidget(self.lock)
+        self.eye.toggled.connect(self._on_eye)
+        self.lock.toggled.connect(self._on_lock)
+        self.refresh()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._elide()
+
+    def _elide(self):
+        width = max(20, self.name.width())
+        self.name.setText(self.name.fontMetrics().elidedText(self.item["name"], QtCore.Qt.TextElideMode.ElideRight,
+                                                             width))
+
+    def refresh(self):
+        self._elide()
+        self.name.setToolTip(f"{self.item['name']} · {type_label(self.item['type'])}")
+        self.type_icon.setPixmap(icon(TYPE_ICONS.get(self.item["type"], "image"), COLORS["muted"]).pixmap(16, 16))
+        self.eye.setIcon(icon("eye" if self.eye.isChecked() else "eye_off",
+                              None if self.eye.isChecked() else COLORS["muted"]))
+        self.lock.setIcon(icon("lock" if self.lock.isChecked() else "unlock",
+                               COLORS["accent"] if self.lock.isChecked() else COLORS["muted"]))
+        self.name.setEnabled(self.eye.isChecked())
+
+    def _on_eye(self, on):
+        self.refresh()
+        self.visibilityToggled.emit(self.item["id"], on)
+
+    def _on_lock(self, on):
+        self.refresh()
+        self.lockToggled.emit(self.item["id"], on)
+
+
+class MainWindow(QtWidgets.QMainWindow):
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg = cfg
+        self.setWindowTitle(APP_TITLE)
+        self.resize(1500, 940)
+        self.engine = Engine(cfg, self)
+        self.outputs = {"record": None, "stream": None}
+        self.updating = False
+        self.cpu = CpuMeter()
+        self.last_frames = (time.monotonic(), 0)
+
+        self.save_timer = QtCore.QTimer(self)
+        self.save_timer.setSingleShot(True)
+        self.save_timer.setInterval(400)
+        self.save_timer.timeout.connect(self.save_now)
+
+        self.setDockNestingEnabled(True)
+        self.setCorner(QtCore.Qt.Corner.BottomLeftCorner, QtCore.Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.setCorner(QtCore.Qt.Corner.BottomRightCorner, QtCore.Qt.DockWidgetArea.BottomDockWidgetArea)
+        self._build_central()
+        self.docks = {}
+        self._build_scenes()
+        self._build_sources()
+        self._build_mixer()
+        self._build_transitions()
+        self._build_controls()
+        self._arrange_docks()
+        self.default_state = self.saveState()
+        self._build_menu()
+        self._build_statusbar()
+        self._restore_window()
+
+        self.engine.frame.connect(self.preview.set_frame)
+        self.engine.level.connect(self.mixer.push)
+        self.engine.sourceSize.connect(self._on_source_size)
+        self.engine.sourceFailed.connect(self._on_source_failed)
+        self.engine.tokenChanged.connect(lambda _sid: self.schedule_save())
+        self.engine.error.connect(lambda message: self.statusBar().showMessage(message, 10000))
+        self.preview.selected.connect(self._select_in_list)
+        self.preview.transformed.connect(self._on_transformed)
+        self.preview.contextRequested.connect(self._context_menu)
+        self.preview.sizeRequested.connect(self.engine.set_preview_size)
+
+        self.refresh_scenes()
+        self.refresh_mixer()
+        try:
+            self.engine.start()
+        except PipelineError as exc:
+            QtWidgets.QMessageBox.critical(self, APP_TITLE, str(exc))
+
+        app = QtWidgets.QApplication.instance()
+        if hasattr(app.styleHints(), "colorSchemeChanged"):
+            app.styleHints().colorSchemeChanged.connect(self._on_color_scheme)
+
+    def canvas_size(self):
+        return self.cfg["video"]["width"], self.cfg["video"]["height"]
+
+    def scene(self):
+        return self.cfg["scenes"][self.cfg["current_scene"]]
+
+    def scene_items(self):
+        return self.scene()["sources"]
+
+    def schedule_save(self):
+        self.save_timer.start()
+
+    def save_now(self):
+        self.cfg["window"] = {
+            "geometry": bytes(self.saveGeometry().toBase64()).decode(),
+            "state": bytes(self.saveState().toBase64()).decode(),
+        }
+        config.save(self.cfg)
+
+    def _restore_window(self):
+        window = self.cfg.get("window") or {}
+        if window.get("geometry"):
+            self.restoreGeometry(QtCore.QByteArray.fromBase64(window["geometry"].encode()))
+        if window.get("state"):
+            self.restoreState(QtCore.QByteArray.fromBase64(window["state"].encode()))
+
+    def _build_central(self):
+        central = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(central)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(6)
+        frame, frame_layout = card(object_name="previewCard", margins=(6, 6, 6, 6))
+        self.preview = Preview(self)
+        frame_layout.addWidget(self.preview)
+        layout.addWidget(frame, 1)
+        bar, bar_layout = card(QtWidgets.QHBoxLayout, "contextBar", (10, 4, 6, 4))
+        self.context_icon = QtWidgets.QLabel()
+        self.context_icon.setFixedSize(18, 18)
+        self.context_label = QtWidgets.QLabel()
+        self.context_label.setObjectName("status")
+        bar_layout.addWidget(self.context_icon)
+        bar_layout.addWidget(self.context_label, 1)
+        self.context_reload = QtWidgets.QPushButton(tr("Reload"))
+        self.context_reload.clicked.connect(lambda: self.engine.reload_browser(self._current_source()))
+        self.context_properties = QtWidgets.QPushButton(tr("Properties"))
+        self.context_properties.clicked.connect(lambda: self._properties(self._current_source()))
+        bar_layout.addWidget(self.context_reload)
+        bar_layout.addWidget(self.context_properties)
+        layout.addWidget(bar)
+        self.setCentralWidget(central)
+
+    def _dock(self, key, title, widget):
+        dock = QtWidgets.QDockWidget(title, self)
+        dock.setObjectName(key)
+        dock.setWidget(widget)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetMovable
+                         | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.DockWidgetArea.BottomDockWidgetArea, dock)
+        self.docks[key] = dock
+        return dock
+
+    def _list_panel(self, list_widget, buttons):
+        widget = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(widget)
+        layout.setContentsMargins(6, 0, 6, 6)
+        layout.setSpacing(6)
+        layout.addWidget(list_widget, 1)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(4)
+        for button in buttons:
+            row.addWidget(button)
+        row.addStretch()
+        layout.addLayout(row)
+        return widget
+
+    def _build_scenes(self):
+        self.scene_list = QtWidgets.QListWidget()
+        self.scene_list.setObjectName("scenes")
+        self.scene_list.currentRowChanged.connect(self._switch_scene)
+        self.scene_list.itemChanged.connect(self._rename_scene)
+        buttons = [
+            tool("plus", tr("Add scene"), self._add_scene),
+            tool("minus", tr("Remove scene"), self._remove_scene),
+            tool("up", tr("Move up"), lambda: self._move_scene(-1)),
+            tool("down", tr("Move down"), lambda: self._move_scene(1)),
+        ]
+        self._dock("scenes", tr("Scenes"), self._list_panel(self.scene_list, buttons))
+
+    def _build_sources(self):
+        self.source_list = QtWidgets.QListWidget()
+        self.source_list.currentItemChanged.connect(self._source_selected)
+        self.source_list.itemDoubleClicked.connect(lambda item: self._properties(item.data(ID_ROLE)))
+        self.source_list.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.source_list.customContextMenuRequested.connect(
+            lambda pos: self._context_menu(self._current_source() or "", self.source_list.mapToGlobal(pos)))
+        add = tool("plus", tr("Add source"))
+        add.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.add_menu = QtWidgets.QMenu(add)
+        add.setMenu(self.add_menu)
+        self._fill_add_menu()
+        buttons = [
+            add,
+            tool("minus", tr("Remove source"), lambda: self._remove_source()),
+            tool("gear", tr("Properties"), lambda: self._properties(self._current_source())),
+            tool("up", tr("Move up"), lambda: self._move_source(-1)),
+            tool("down", tr("Move down"), lambda: self._move_source(1)),
+        ]
+        self._dock("sources", tr("Sources"), self._list_panel(self.source_list, buttons))
+
+    def _fill_add_menu(self):
+        self.add_menu.clear()
+        for kind in TYPES:
+            action = self.add_menu.addAction(icon(TYPE_ICONS[kind]), type_label(kind),
+                                             lambda k=kind: self._add_source(k))
+            if kind == "browser" and not browser.available():
+                action.setEnabled(False)
+                action.setToolTip(tr("Browser sources need QtWebEngine (python3-pyside6 with WebEngine)."))
+
+    def _build_mixer(self):
+        self.mixer = MixerPanel()
+        self.mixer.addRequested.connect(self._add_audio)
+        self._dock("mixer", tr("Audio Mixer"), self.mixer)
+
+    def _build_transitions(self):
+        widget = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(widget)
+        layout.setContentsMargins(8, 0, 8, 8)
+        self.transition_box = QtWidgets.QComboBox()
+        for kind in KINDS:
+            self.transition_box.addItem(transition_label(kind), kind)
+        self.transition_box.setCurrentIndex(max(0, self.transition_box.findData(self.cfg["transition"]["kind"])))
+        self.transition_box.currentIndexChanged.connect(self._transition_changed)
+        layout.addWidget(self.transition_box)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel(tr("Duration")))
+        self.duration_box = QtWidgets.QSpinBox()
+        self.duration_box.setRange(50, 10000)
+        self.duration_box.setSingleStep(50)
+        self.duration_box.setSuffix(" ms")
+        self.duration_box.setValue(int(self.cfg["transition"]["duration"]))
+        self.duration_box.valueChanged.connect(self._transition_changed)
+        row.addWidget(self.duration_box, 1)
+        layout.addLayout(row)
+        layout.addStretch()
+        self._transition_changed()
+        self._dock("transitions", tr("Scene Transitions"), widget)
+
+    def _transition_changed(self):
+        kind = self.transition_box.currentData()
+        self.cfg["transition"] = {"kind": kind, "duration": self.duration_box.value()}
+        self.duration_box.setEnabled(kind != "cut")
+        self.schedule_save()
+
+    def _build_controls(self):
+        widget = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(widget)
+        layout.setContentsMargins(8, 0, 8, 8)
+        layout.setSpacing(6)
+        self.stream_button = self._control("broadcast", tr("Start Streaming"), lambda: self._toggle_output("stream"))
+        self.record_button = self._control("record", tr("Start Recording"), lambda: self._toggle_output("record"))
+        self.settings_button = self._control("settings", tr("Settings"), self._open_settings)
+        self.exit_button = self._control("quit", tr("Exit"), self.close)
+        for button in (self.stream_button, self.record_button, self.settings_button, self.exit_button):
+            layout.addWidget(button)
+        layout.addStretch()
+        self._dock("controls", tr("Controls"), widget)
+
+    def _control(self, name, text, slot):
+        button = QtWidgets.QPushButton(text)
+        button.setObjectName("control")
+        button.setProperty("icon_name", name)
+        button.setIcon(icon(name))
+        button.clicked.connect(slot)
+        return button
+
+    def _arrange_docks(self):
+        order = ["scenes", "sources", "mixer", "transitions", "controls"]
+        for left, right in zip(order, order[1:], strict=False):
+            self.splitDockWidget(self.docks[left], self.docks[right], QtCore.Qt.Orientation.Horizontal)
+        self.resizeDocks([self.docks[k] for k in order], [230, 300, 520, 200, 220], QtCore.Qt.Orientation.Horizontal)
+        self.resizeDocks([self.docks["mixer"]], [300], QtCore.Qt.Orientation.Vertical)
+
+    def _build_menu(self):
+        bar = self.menuBar()
+        bar.clear()
+        file_menu = bar.addMenu(tr("&File"))
+        self._mark(file_menu.addAction(tr("Show recordings"), self._show_recordings), "folder")
+        self._mark(file_menu.addAction(tr("Settings"), self._open_settings), "settings")
+        file_menu.addSeparator()
+        quit_action = self._mark(file_menu.addAction(tr("Exit"), self.close), "quit")
+        quit_action.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
+
+        view = bar.addMenu(tr("&View"))
+        theme_menu = view.addMenu(tr("Theme"))
+        self._mark(theme_menu.menuAction(), "theme")
+        theme_group = QtGui.QActionGroup(self)
+        for key, label in (("dark", tr("Dark")), ("light", tr("Light")), ("system", tr("System"))):
+            action = theme_menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(self.cfg["theme"] == key)
+            action.triggered.connect(lambda _c=False, k=key: self.set_theme(k))
+            theme_group.addAction(action)
+        lang_menu = view.addMenu(tr("Language"))
+        self._mark(lang_menu.menuAction(), "language")
+        lang_group = QtGui.QActionGroup(self)
+        for code, label in [("", tr("System")), *available_languages().items()]:
+            action = lang_menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(self.cfg["language"] == code)
+            action.triggered.connect(lambda _c=False, c=code: self.set_language(c))
+            lang_group.addAction(action)
+        view.addSeparator()
+        docks_menu = view.addMenu(tr("Docks"))
+        for dock in self.docks.values():
+            docks_menu.addAction(dock.toggleViewAction())
+        self._mark(view.addAction(tr("Reset layout"), self._reset_layout), "layout")
+
+        help_menu = bar.addMenu(tr("&Help"))
+        self._mark(help_menu.addAction(tr("Project on GitHub"),
+                                       lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(REPO_URL))), "github")
+        self._mark(help_menu.addAction(tr("About {app}", app=APP_TITLE), self._about), "info")
+
+    def _mark(self, action, name):
+        action.setProperty("icon_name", name)
+        action.setIcon(icon(name))
+        return action
+
+    def _build_statusbar(self):
+        status = self.statusBar()
+        self.live_label = QtWidgets.QLabel()
+        self.live_label.setObjectName("live")
+        self.rec_label = QtWidgets.QLabel()
+        self.rec_label.setObjectName("rec")
+        self.cpu_label = QtWidgets.QLabel()
+        self.fps_label = QtWidgets.QLabel()
+        for label in (self.live_label, self.rec_label, self.cpu_label, self.fps_label):
+            status.addPermanentWidget(label)
+        self.clock = QtCore.QTimer(self)
+        self.clock.setInterval(1000)
+        self.clock.timeout.connect(self._update_status)
+        self.clock.start()
+        self._update_status()
+
+    def refresh_scenes(self):
+        self.updating = True
+        self.scene_list.clear()
+        for scene in self.cfg["scenes"]:
+            item = QtWidgets.QListWidgetItem(scene["name"])
+            item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsEditable)
+            self.scene_list.addItem(item)
+        self.scene_list.setCurrentRow(self.cfg["current_scene"])
+        self.updating = False
+        self.refresh_sources()
+
+    def refresh_sources(self, select=None):
+        self.updating = True
+        current = select or self._current_source()
+        self.source_list.clear()
+        for source in self.scene_items():
+            item = QtWidgets.QListWidgetItem()
+            item.setData(ID_ROLE, source["id"])
+            row = SourceRow(source)
+            row.visibilityToggled.connect(self._set_visible)
+            row.lockToggled.connect(self._set_locked)
+            item.setSizeHint(QtCore.QSize(10, 34))
+            self.source_list.addItem(item)
+            self.source_list.setItemWidget(item, row)
+            if source["id"] == current:
+                self.source_list.setCurrentItem(item)
+        self.updating = False
+        self.preview.select(self._current_source())
+        self._update_context()
+
+    def refresh_mixer(self):
+        strips = self.mixer.set_channels(self.cfg["audio"])
+        for strip in strips.values():
+            strip.gainChanged.connect(self._set_gain)
+            strip.muteChanged.connect(self._set_mute)
+            strip.propertiesRequested.connect(self._audio_properties)
+            strip.removeRequested.connect(self._remove_audio)
+
+    def _current_source(self):
+        item = self.source_list.currentItem()
+        return item.data(ID_ROLE) if item else None
+
+    def _find(self, sid):
+        for source in self.scene_items():
+            if source["id"] == sid:
+                return source
+        return None
+
+    def _update_context(self):
+        source = self._find(self._current_source())
+        if source is None:
+            self.context_icon.clear()
+            self.context_label.setText(tr("No source selected"))
+            self.context_properties.setEnabled(False)
+            self.context_reload.setVisible(False)
+            return
+        self.context_icon.setPixmap(icon(TYPE_ICONS.get(source["type"], "image"), COLORS["accent"]).pixmap(16, 16))
+        self.context_label.setText(f"{source['name']}  ·  {type_label(source['type'])}")
+        self.context_properties.setEnabled(True)
+        self.context_reload.setVisible(source["type"] == "browser")
+
+    def _switch_scene(self, row):
+        if self.updating or row < 0 or row == self.cfg["current_scene"]:
+            return
+        transition = self.cfg["transition"]
+        self.engine.transition_to(row, transition["kind"], int(transition["duration"]))
+        self.refresh_sources()
+        self.schedule_save()
+
+    def _rename_scene(self, item):
+        if self.updating:
+            return
+        name = item.text().strip()
+        if name:
+            self.cfg["scenes"][self.scene_list.row(item)]["name"] = name
+            self.schedule_save()
+
+    def _add_scene(self):
+        name, ok = QtWidgets.QInputDialog.getText(self, tr("Add scene"), tr("Name:"),
+                                                  text=tr("Scene {n}", n=len(self.cfg["scenes"]) + 1))
+        if not ok:
+            return
+        self.cfg["scenes"].append({"name": name.strip() or tr("Scene {n}", n=len(self.cfg["scenes"]) + 1),
+                                   "sources": []})
+        self.updating = True
+        self.refresh_scenes()
+        self.updating = False
+        self.scene_list.setCurrentRow(len(self.cfg["scenes"]) - 1)
+        self.schedule_save()
+
+    def _remove_scene(self):
+        if len(self.cfg["scenes"]) <= 1:
+            return
+        index = self.cfg["current_scene"]
+        scene = self.cfg["scenes"][index]
+        answer = QtWidgets.QMessageBox.question(self, tr("Remove scene"),
+                                                tr("Remove “{name}” with all its sources?", name=scene["name"]))
+        if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        for source in scene["sources"]:
+            self.engine.remove_source(source["id"])
+        del self.cfg["scenes"][index]
+        self.cfg["current_scene"] = max(0, index - 1)
+        self.engine.apply_layout()
+        self.refresh_scenes()
+        self.schedule_save()
+
+    def _move_scene(self, delta):
+        scenes = self.cfg["scenes"]
+        index = self.cfg["current_scene"]
+        target = index + delta
+        if 0 <= target < len(scenes):
+            scenes[index], scenes[target] = scenes[target], scenes[index]
+            self.cfg["current_scene"] = target
+            self.engine.apply_layout()
+            self.refresh_scenes()
+            self.schedule_save()
+
+    def _add_source(self, kind):
+        name, ok = QtWidgets.QInputDialog.getText(self, tr("Add source"), tr("Name:"), text=type_label(kind))
+        if not ok:
+            return
+        width, height = self.canvas_size()
+        item = {
+            "id": config.new_id(),
+            "type": kind,
+            "name": name.strip() or type_label(kind),
+            "settings": default_settings(kind, width, height),
+            **copy.deepcopy(config.ITEM_DEFAULTS),
+        }
+        if kind == "text":
+            item["settings"]["width"], item["settings"]["height"] = measure_text(item["settings"])
+        if kind not in CAPTURE_TYPES:
+            dialog = SourceDialog(item, (width, height), self)
+            if not dialog.exec():
+                return
+            dialog.apply()
+        self.scene_items().insert(0, item)
+        self.engine.add_source(item)
+        self.engine.apply_layout()
+        self.refresh_sources(select=item["id"])
+        self.schedule_save()
+        if kind in CAPTURE_TYPES:
+            self.statusBar().showMessage(
+                tr("Pick the source in the sharing dialog and allow restoring it – Orbit will not ask again."), 15000)
+
+    def _remove_source(self, sid=None):
+        sid = sid or self._current_source()
+        source = self._find(sid)
+        if source is None:
+            return
+        self.scene_items().remove(source)
+        self.engine.remove_source(sid)
+        self.engine.apply_layout()
+        self.refresh_sources()
+        self.schedule_save()
+
+    def _move_source(self, delta, sid=None):
+        sid = sid or self._current_source()
+        source = self._find(sid)
+        if source is not None:
+            self._move_to(sid, self.scene_items().index(source) + delta)
+
+    def _move_to(self, sid, target):
+        items = self.scene_items()
+        source = self._find(sid)
+        if source is None:
+            return
+        index = items.index(source)
+        target = max(0, min(len(items) - 1, target))
+        items.insert(target, items.pop(index))
+        self.engine.apply_layout()
+        self.refresh_sources(select=sid)
+        self.schedule_save()
+
+    def _properties(self, sid):
+        source = self._find(sid)
+        if source is None:
+            return
+        backup = copy.deepcopy(source)
+        dialog = SourceDialog(source, self.canvas_size(), self)
+        if not dialog.exec():
+            source.clear()
+            source.update(backup)
+            return
+        if dialog.apply():
+            if source["type"] in ("text", "color") or (
+                    source["type"] == "browser"
+                    and (source["settings"]["width"], source["settings"]["height"])
+                    != (backup["settings"]["width"], backup["settings"]["height"])):
+                source["w"] = source["h"] = 0
+            self.engine.rebuild_source(source)
+        self.refresh_sources(select=sid)
+        self.schedule_save()
+
+    def _set_visible(self, sid, visible):
+        source = self._find(sid)
+        if source is not None:
+            source["visible"] = visible
+            self.engine.apply_layout()
+            self.preview.update()
+            self.schedule_save()
+
+    def _set_locked(self, sid, locked):
+        source = self._find(sid)
+        if source is not None:
+            source["locked"] = locked
+            self.preview.update()
+            self.schedule_save()
+
+    def _source_selected(self, current, _previous):
+        if not self.updating:
+            self.preview.select(current.data(ID_ROLE) if current else None)
+        self._update_context()
+
+    def _select_in_list(self, sid):
+        self.updating = True
+        self.source_list.setCurrentItem(None)
+        for row in range(self.source_list.count()):
+            item = self.source_list.item(row)
+            if item.data(ID_ROLE) == sid:
+                self.source_list.setCurrentItem(item)
+        self.updating = False
+        self._update_context()
+
+    def _on_transformed(self, _sid):
+        self.engine.apply_layout()
+        self.schedule_save()
+
+    def _fit(self, source, mode):
+        width, height = self.canvas_size()
+        natural = self.engine.sizes.get(source["id"]) or (source["w"], source["h"])
+        if not natural[0] or not natural[1]:
+            return
+        if mode == "stretch":
+            source.update(x=0, y=0, w=width, h=height)
+        elif mode == "fit":
+            scale = min(width / natural[0], height / natural[1])
+            w, h = int(natural[0] * scale), int(natural[1] * scale)
+            source.update(x=(width - w) // 2, y=(height - h) // 2, w=w, h=h)
+        elif mode == "reset":
+            source.update(x=0, y=0, w=natural[0], h=natural[1])
+        elif mode == "center":
+            source.update(x=(width - source["w"]) // 2, y=(height - source["h"]) // 2)
+        self.engine.apply_layout()
+        self.preview.update()
+        self.schedule_save()
+
+    def _context_menu(self, sid, position):
+        menu = QtWidgets.QMenu(self)
+        source = self._find(sid)
+        if source is not None:
+            transform = menu.addMenu(tr("Transform"))
+            transform.setEnabled(not source.get("locked"))
+            transform.addAction(tr("Fit to screen"), lambda: self._fit(source, "fit"))
+            transform.addAction(tr("Stretch to screen"), lambda: self._fit(source, "stretch"))
+            transform.addAction(tr("Center"), lambda: self._fit(source, "center"))
+            transform.addAction(tr("Reset size"), lambda: self._fit(source, "reset"))
+            order = menu.addMenu(tr("Order"))
+            order.addAction(tr("Move to top"), lambda: self._move_to(sid, 0))
+            order.addAction(tr("Move to bottom"), lambda: self._move_to(sid, len(self.scene_items()) - 1))
+            if source["type"] == "browser":
+                menu.addAction(icon("refresh"), tr("Reload"), lambda: self.engine.reload_browser(sid))
+            menu.addSeparator()
+            menu.addAction(icon("gear"), tr("Properties …"), lambda: self._properties(sid))
+            menu.addAction(icon("trash"), tr("Remove"), lambda: self._remove_source(sid))
+            menu.addSeparator()
+        menu.addMenu(self.add_menu).setText(tr("Add source"))
+        menu.exec(position)
+
+    def _on_source_size(self, sid, width, height):
+        source = self.engine.find_item(sid)
+        if source is None or (source["w"] > 0 and source["h"] > 0):
+            return
+        canvas_w, canvas_h = self.canvas_size()
+        scale = min(1.0, canvas_w / width, canvas_h / height)
+        source["w"] = int(round(width * scale))
+        source["h"] = int(round(height * scale))
+        self.engine.apply_layout()
+        self.preview.update()
+        self.schedule_save()
+
+    def _on_source_failed(self, sid, message):
+        source = self.engine.find_item(sid)
+        name = source["name"] if source else sid
+        self.statusBar().showMessage(tr("Source “{name}”: {error}", name=name, error=message), 15000)
+
+    def _set_gain(self, cid, gain):
+        for channel in self.cfg["audio"]:
+            if channel["id"] == cid:
+                channel["gain"] = gain
+        self.engine.set_gain(cid, gain)
+        self.schedule_save()
+
+    def _set_mute(self, cid, muted):
+        for channel in self.cfg["audio"]:
+            if channel["id"] == cid:
+                channel["muted"] = muted
+        self.engine.set_mute(cid, muted)
+        self.schedule_save()
+
+    def _channel(self, cid):
+        return next((channel for channel in self.cfg["audio"] if channel["id"] == cid), None)
+
+    def _add_audio(self, kind):
+        channel = {"id": config.new_id(), "kind": kind, "name": "", "device": "", "gain": 0.0, "muted": False}
+        dialog = AudioChannelDialog(channel, self)
+        if not dialog.exec():
+            return
+        dialog.apply()
+        self.cfg["audio"].append(channel)
+        self.engine.add_audio(channel)
+        self.refresh_mixer()
+        self.schedule_save()
+
+    def _audio_properties(self, cid):
+        channel = self._channel(cid)
+        if channel is None:
+            return
+        dialog = AudioChannelDialog(channel, self)
+        if not dialog.exec():
+            return
+        if dialog.apply():
+            self.engine.rebuild_audio(channel)
+        self.mixer.strips[cid].refresh()
+        self.schedule_save()
+
+    def _remove_audio(self, cid):
+        channel = self._channel(cid)
+        if channel is None:
+            return
+        self.cfg["audio"].remove(channel)
+        self.engine.remove_audio(cid)
+        self.refresh_mixer()
+        self.schedule_save()
+
+    def _toggle_output(self, kind):
+        button = self.record_button if kind == "record" else self.stream_button
+        running = self.outputs[kind]
+        if running is not None:
+            button.setEnabled(False)
+            button.setText(tr("Stopping …"))
+            running.stop()
+            return
+        if kind == "stream" and not self.cfg["stream"]["key"]:
+            QtWidgets.QMessageBox.information(self, tr("Stream"),
+                                              tr("Enter a server and stream key in the settings first."))
+            return
+        output = Output(kind, self.cfg, self.engine, self)
+        output.failed.connect(lambda message, k=kind: self._output_failed(k, message))
+        output.finished.connect(lambda k=kind: self._output_finished(k))
+        try:
+            output.start()
+        except PipelineError as exc:
+            QtWidgets.QMessageBox.warning(self, APP_TITLE, str(exc))
+            return
+        output.started_monotonic = time.monotonic()
+        self.outputs[kind] = output
+        button.setText(tr("Stop Recording") if kind == "record" else tr("Stop Streaming"))
+        self._set_active(button, True)
+        self.settings_button.setEnabled(False)
+        self._update_status()
+
+    def _set_active(self, button, active):
+        button.setProperty("active", "true" if active else "false")
+        button.style().unpolish(button)
+        button.style().polish(button)
+        name = button.property("icon_name")
+        button.setIcon(icon(name, "white" if active else None))
+
+    def _output_failed(self, kind, message):
+        label = tr("Recording") if kind == "record" else tr("Stream")
+        QtWidgets.QMessageBox.warning(self, label, tr("{what} stopped: {error}", what=label, error=message))
+
+    def _output_finished(self, kind):
+        output = self.outputs[kind]
+        self.outputs[kind] = None
+        button = self.record_button if kind == "record" else self.stream_button
+        button.setEnabled(True)
+        self._set_active(button, False)
+        button.setText(tr("Start Recording") if kind == "record" else tr("Start Streaming"))
+        if kind == "record" and output is not None and output.path:
+            self.statusBar().showMessage(tr("Recording saved: {path}", path=output.path), 15000)
+        if not any(self.outputs.values()):
+            self.settings_button.setEnabled(True)
+        self._update_status()
+
+    def _elapsed(self, output):
+        seconds = int(time.monotonic() - output.started_monotonic)
+        return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+    def _update_status(self):
+        stream, record = self.outputs["stream"], self.outputs["record"]
+        self.live_label.setText(f"● LIVE {self._elapsed(stream)}" if stream else "")
+        self.live_label.setVisible(stream is not None)
+        self.rec_label.setText(f"● REC {self._elapsed(record)}" if record else "")
+        self.rec_label.setVisible(record is not None)
+        now = time.monotonic()
+        last_time, last_frames = self.last_frames
+        fps = (self.engine.frames - last_frames) / max(0.001, now - last_time)
+        self.last_frames = (now, self.engine.frames)
+        self.cpu_label.setText(tr("CPU: {value} %", value=f"{self.cpu.percent():.1f}"))
+        self.fps_label.setText(f"{fps:.2f} / {self.cfg['video']['fps']:.2f} FPS")
+
+    def _open_settings(self):
+        dialog = SettingsDialog(self.cfg, self)
+        if not dialog.exec():
+            return
+        restart = dialog.apply()
+        self.save_now()
+        if restart:
+            try:
+                self.engine.restart()
+            except PipelineError as exc:
+                QtWidgets.QMessageBox.critical(self, APP_TITLE, str(exc))
+            self.preview._request_size()
+            self.preview.update()
+
+    def _show_recordings(self):
+        folder = Path(self.cfg["recording"]["path"]).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder)))
+
+    def _reset_layout(self):
+        self.restoreState(self.default_state)
+        for dock in self.docks.values():
+            dock.show()
+
+    def _about(self):
+        QtWidgets.QMessageBox.about(
+            self, tr("About {app}", app=APP_TITLE),
+            f"<h3>{APP_TITLE} {__version__}</h3>"
+            + tr("Scenes, screen capture, browser overlays, recording and streaming for Linux.")
+            + f"<p><a href='{REPO_URL}'>{REPO_URL}</a></p>")
+
+    def set_theme(self, name):
+        self.cfg["theme"] = name
+        self.restyle()
+        self.schedule_save()
+
+    def _on_color_scheme(self, _scheme):
+        if self.cfg["theme"] == "system":
+            self.restyle()
+
+    def restyle(self):
+        apply_theme(QtWidgets.QApplication.instance(), self.cfg["theme"])
+        for widget in self.findChildren(QtWidgets.QAbstractButton):
+            name = widget.property("icon_name")
+            if name:
+                active = widget.property("active") == "true"
+                widget.setIcon(icon(name, "white" if active else None))
+        for action in self.findChildren(QtGui.QAction):
+            name = action.property("icon_name")
+            if name:
+                action.setIcon(icon(name))
+        self._fill_add_menu()
+        self.mixer.restyle()
+        self.refresh_sources()
+        self.preview.update()
+
+    def set_language(self, code):
+        if code == self.cfg["language"]:
+            return
+        self.cfg["language"] = code
+        self.save_now()
+        answer = QtWidgets.QMessageBox.question(
+            self, APP_TITLE, tr("The language will change after a restart. Restart now?"))
+        if answer == QtWidgets.QMessageBox.StandardButton.Yes:
+            if any(self.outputs.values()):
+                QtWidgets.QMessageBox.information(self, APP_TITLE, tr("Stop streaming and recording first."))
+                return
+            self.close()
+            subprocess.Popen([sys.executable, "-m", "orbit"], start_new_session=True)
+
+    def closeEvent(self, event):
+        if any(self.outputs.values()):
+            answer = QtWidgets.QMessageBox.question(
+                self, APP_TITLE, tr("Streaming or recording is still running. Stop it and exit?"))
+            if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        for output in list(self.outputs.values()):
+            if output is not None:
+                output.stop_blocking()
+        self.engine.stop(close_portals=True)
+        self.save_now()
+        super().closeEvent(event)
