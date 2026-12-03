@@ -336,6 +336,16 @@ class SettingsDialog(QDialog):
         self.fps.addItems(["24", "30", "60"])
         self.fps.setCurrentText(str(video["fps"]))
         form.addRow(tr("FPS"), self.fps)
+        self.renderer = QComboBox()
+        self.renderer.addItem(tr("GPU (OpenGL)"), "gpu")
+        self.renderer.addItem(tr("CPU"), "cpu")
+        self.renderer.setCurrentIndex(max(0, self.renderer.findData(video.get("renderer", "gpu"))))
+        form.addRow(tr("Renderer"), self.renderer)
+        hint = QLabel(tr("The GPU renderer mixes all sources on the graphics card and saves a lot of CPU time. "
+                         "Orbit switches to the CPU automatically if OpenGL is not available."))
+        hint.setObjectName("sub")
+        hint.setWordWrap(True)
+        form.addRow(hint)
         return widget
 
     def _record_tab(self):
@@ -402,8 +412,10 @@ class SettingsDialog(QDialog):
             width, height, fps = video["width"], video["height"], video["fps"]
         width, height = max(2, width // 2 * 2), max(2, height // 2 * 2)
         fps = max(1, min(240, fps))
-        if (width, height, fps) != (video["width"], video["height"], video["fps"]):
-            video.update(width=width, height=height, fps=fps)
+        renderer = self.renderer.currentData()
+        if (width, height, fps, renderer) != (video["width"], video["height"], video["fps"],
+                                              video.get("renderer", "gpu")):
+            video.update(width=width, height=height, fps=fps, renderer=renderer)
             restart = True
         rec = self.cfg["recording"]
         rec["path"] = self.rec_path.text().strip() or rec["path"]

@@ -12,12 +12,14 @@ from ..engine import Engine
 from ..gst import PipelineError
 from ..i18n import available_languages, tr
 from ..outputs import Output
+from ..portal import GlobalShortcuts
 from ..sources import CAPTURE_TYPES, TYPES, default_settings, type_label
 from ..sysinfo import CpuMeter
 from ..transitions import KINDS
 from .dialogs import AudioChannelDialog, SettingsDialog, SourceDialog, measure_text
+from .filters_dialog import FiltersDialog
 from .icons import TYPE_ICONS, icon
-from .mixer import MixerPanel
+from .mixer import MixerPanel, channel_title
 from .preview import Preview
 from .style import COLORS, apply_theme
 from .widgets import card, tool
@@ -127,6 +129,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.engine.sourceFailed.connect(self._on_source_failed)
         self.engine.tokenChanged.connect(lambda _sid: self.schedule_save())
         self.engine.error.connect(lambda message: self.statusBar().showMessage(message, 10000))
+        self.engine.audioFailed.connect(self._on_audio_failed)
+        self.engine.rendererFallback.connect(self._on_renderer_fallback)
         self.preview.selected.connect(self._select_in_list)
         self.preview.transformed.connect(self._on_transformed)
         self.preview.contextRequested.connect(self._context_menu)
@@ -138,6 +142,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.engine.start()
         except PipelineError as exc:
             QtWidgets.QMessageBox.critical(self, APP_TITLE, str(exc))
+
+        self.shortcuts = None
+        if self.cfg["hotkeys"].get("enabled"):
+            QtCore.QTimer.singleShot(500, self._start_shortcuts)
 
         app = QtWidgets.QApplication.instance()
         if hasattr(app.styleHints(), "colorSchemeChanged"):
@@ -187,9 +195,14 @@ class MainWindow(QtWidgets.QMainWindow):
         bar_layout.addWidget(self.context_label, 1)
         self.context_reload = QtWidgets.QPushButton(tr("Reload"))
         self.context_reload.clicked.connect(lambda: self.engine.reload_browser(self._current_source()))
+        self.context_filters = QtWidgets.QPushButton(tr("Filters"))
+        self.context_filters.setProperty("icon_name", "filter")
+        self.context_filters.setIcon(icon("filter"))
+        self.context_filters.clicked.connect(lambda: self._filters(self._current_source()))
         self.context_properties = QtWidgets.QPushButton(tr("Properties"))
         self.context_properties.clicked.connect(lambda: self._properties(self._current_source()))
         bar_layout.addWidget(self.context_reload)
+        bar_layout.addWidget(self.context_filters)
         bar_layout.addWidget(self.context_properties)
         layout.addWidget(bar)
         self.setCentralWidget(central)
@@ -248,6 +261,7 @@ class MainWindow(QtWidgets.QMainWindow):
             add,
             tool("minus", tr("Remove source"), lambda: self._remove_source()),
             tool("gear", tr("Properties"), lambda: self._properties(self._current_source())),
+            tool("filter", tr("Filters"), lambda: self._filters(self._current_source())),
             tool("up", tr("Move up"), lambda: self._move_source(-1)),
             tool("down", tr("Move down"), lambda: self._move_source(1)),
         ]
@@ -332,6 +346,13 @@ class MainWindow(QtWidgets.QMainWindow):
         file_menu = bar.addMenu(tr("&File"))
         self._mark(file_menu.addAction(tr("Show recordings"), self._show_recordings), "folder")
         self._mark(file_menu.addAction(tr("Settings"), self._open_settings), "settings")
+        hotkeys = file_menu.addMenu(tr("Global shortcuts"))
+        self._mark(hotkeys.menuAction(), "keyboard")
+        self.hotkeys_action = hotkeys.addAction(tr("Enable global shortcuts"))
+        self.hotkeys_action.setCheckable(True)
+        self.hotkeys_action.setChecked(bool(self.cfg["hotkeys"].get("enabled")))
+        self.hotkeys_action.toggled.connect(self._set_shortcuts_enabled)
+        hotkeys.addAction(tr("Change shortcuts …"), self._configure_shortcuts)
         file_menu.addSeparator()
         quit_action = self._mark(file_menu.addAction(tr("Exit"), self.close), "quit")
         quit_action.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
@@ -441,11 +462,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.context_icon.clear()
             self.context_label.setText(tr("No source selected"))
             self.context_properties.setEnabled(False)
+            self.context_filters.setEnabled(False)
             self.context_reload.setVisible(False)
             return
         self.context_icon.setPixmap(icon(TYPE_ICONS.get(source["type"], "image"), COLORS["accent"]).pixmap(16, 16))
         self.context_label.setText(f"{source['name']}  ·  {type_label(source['type'])}")
         self.context_properties.setEnabled(True)
+        self.context_filters.setEnabled(True)
+        count = len(source.get("filters", []))
+        self.context_filters.setText(tr("Filters ({n})", n=count) if count else tr("Filters"))
+        self.context_filters.setMinimumWidth(self.context_filters.sizeHint().width())
         self.context_reload.setVisible(source["type"] == "browser")
 
     def _switch_scene(self, row):
@@ -582,6 +608,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_sources(select=sid)
         self.schedule_save()
 
+    def _filters(self, sid):
+        source = self._find(sid)
+        if source is None:
+            return
+        dialog = FiltersDialog(source, self.engine, self)
+        dialog.changed.connect(self.schedule_save)
+        dialog.exec()
+        self._update_context()
+        self.schedule_save()
+
     def _set_visible(self, sid, visible):
         source = self._find(sid)
         if source is not None:
@@ -651,6 +687,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if source["type"] == "browser":
                 menu.addAction(icon("refresh"), tr("Reload"), lambda: self.engine.reload_browser(sid))
             menu.addSeparator()
+            menu.addAction(icon("filter"), tr("Filters …"), lambda: self._filters(sid))
             menu.addAction(icon("gear"), tr("Properties …"), lambda: self._properties(sid))
             menu.addAction(icon("trash"), tr("Remove"), lambda: self._remove_source(sid))
             menu.addSeparator()
@@ -673,6 +710,73 @@ class MainWindow(QtWidgets.QMainWindow):
         source = self.engine.find_item(sid)
         name = source["name"] if source else sid
         self.statusBar().showMessage(tr("Source “{name}”: {error}", name=name, error=message), 15000)
+
+    def _on_audio_failed(self, cid, message):
+        channel = self._channel(cid)
+        name = channel_title(channel) if channel else cid
+        self.statusBar().showMessage(tr("Audio “{name}”: {error}", name=name, error=message), 15000)
+
+    def _on_renderer_fallback(self, message):
+        self.save_now()
+        self.statusBar().showMessage(tr("GPU renderer unavailable, using the CPU: {error}", error=message), 20000)
+
+    def _shortcut_list(self):
+        items = [
+            ("toggle-stream", tr("Start/stop streaming"), "CTRL+SHIFT+F9"),
+            ("toggle-record", tr("Start/stop recording"), "CTRL+SHIFT+F10"),
+            ("toggle-mic", tr("Mute/unmute microphone"), "CTRL+SHIFT+M"),
+            ("toggle-desktop", tr("Mute/unmute desktop audio"), "CTRL+SHIFT+D"),
+        ]
+        for n in range(1, 10):
+            items.append((f"scene-{n}", tr("Switch to scene {n}", n=n), f"CTRL+SHIFT+{n}"))
+        return items
+
+    def _start_shortcuts(self):
+        if self.shortcuts is not None:
+            self.shortcuts.close()
+        self.shortcuts = GlobalShortcuts(self._shortcut_list(), self._on_shortcut, self._on_shortcuts_bound,
+                                         self._on_shortcuts_failed)
+        self.shortcuts.start()
+
+    def _on_shortcuts_bound(self, bound):
+        self.statusBar().showMessage(tr("Global shortcuts active ({n})", n=len(bound)), 8000)
+
+    def _on_shortcuts_failed(self, _client, message, _cancelled):
+        self.shortcuts = None
+        self.statusBar().showMessage(tr("Global shortcuts: {error}", error=message), 15000)
+
+    def _set_shortcuts_enabled(self, enabled):
+        self.cfg["hotkeys"]["enabled"] = enabled
+        self.schedule_save()
+        if enabled:
+            self._start_shortcuts()
+        elif self.shortcuts is not None:
+            self.shortcuts.close()
+            self.shortcuts = None
+
+    def _configure_shortcuts(self):
+        if self.shortcuts is not None and self.shortcuts.configure():
+            return
+        QtWidgets.QMessageBox.information(
+            self, tr("Global shortcuts"),
+            tr("Enable global shortcuts first. You can change the keys in the system settings under "
+               "Keyboard → Shortcuts → Orbit Broadcast Studio."))
+
+    def _on_shortcut(self, sid):
+        if sid == "toggle-stream":
+            self._toggle_output("stream")
+        elif sid == "toggle-record":
+            self._toggle_output("record")
+        elif sid in ("toggle-mic", "toggle-desktop"):
+            kind = "input" if sid == "toggle-mic" else "output"
+            channel = next((c for c in self.cfg["audio"] if c["kind"] == kind), None)
+            strip = self.mixer.strips.get(channel["id"]) if channel else None
+            if strip is not None:
+                strip.mute.toggle()
+        elif sid.startswith("scene-"):
+            index = int(sid.split("-", 1)[1]) - 1
+            if 0 <= index < len(self.cfg["scenes"]):
+                self.scene_list.setCurrentRow(index)
 
     def _set_gain(self, cid, gain):
         for channel in self.cfg["audio"]:
@@ -871,6 +975,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for output in list(self.outputs.values()):
             if output is not None:
                 output.stop_blocking()
+        if self.shortcuts is not None:
+            self.shortcuts.close()
         self.engine.stop(close_portals=True)
         self.save_now()
         super().closeEvent(event)

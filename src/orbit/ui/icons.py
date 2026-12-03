@@ -51,6 +51,9 @@ PATHS = {
     "layout": '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 14h17M12 14v6"/>',
     "transition": '<rect x="3" y="6" width="10" height="12" rx="2"/><rect x="11" y="6" width="10" height="12" rx="2"'
                   ' fill="COLOR" fill-opacity="0.35"/>',
+    "filter": '<path d="M4 5h16l-6.2 7.5V19l-3.6-1.8v-4.7z"/>',
+    "keyboard": '<rect x="2.5" y="6" width="19" height="12" rx="2"/>'
+                '<path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     "scenes": '<rect x="3" y="7" width="14" height="11" rx="2"/><path d="M7 4h12a2 2 0 0 1 2 2v9"/>',
 }
 
