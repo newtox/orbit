@@ -17,6 +17,7 @@ fi
 pkgs=()
 python3 -c "import gi; gi.require_version('Gst', '1.0')" 2>/dev/null || pkgs+=(python3-gobject python3-gstreamer1)
 python3 -c "import PySide6" 2>/dev/null || pkgs+=(python3-pyside6)
+python3 -c "import cairo, gi; gi.require_foreign('cairo')" 2>/dev/null || pkgs+=(python3-cairo)
 gst-inspect-1.0 compositor >/dev/null 2>&1 || pkgs+=(gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free)
 gst-inspect-1.0 pipewiresrc >/dev/null 2>&1 || pkgs+=(pipewire-gstreamer)
 gst-inspect-1.0 x264enc >/dev/null 2>&1 || pkgs+=(gstreamer1-plugins-ugly)

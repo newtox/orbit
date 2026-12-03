@@ -15,6 +15,9 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **No permission prompt on every start under KDE**: screen and window capture remember your choice (see [below](#screen-capture-without-prompts))
 - **Live preview** that renders at the actual size of the preview area (sharp on HiDPI). Drag sources with the mouse, resize at the corners (Shift = free aspect ratio), snap to edges and center (Ctrl = off), arrow keys for fine tuning, right-click menu for fit/stretch/center/order
 - **Show/hide and lock** every source straight from the source list
+- **Filters** per source with live preview: chroma key, crop, color correction (brightness, contrast, saturation, hue, gamma, opacity), mask (rounded corners, circle or PNG image) and mirror/rotate
+- **GPU renderer**: all sources are mixed on the graphics card with OpenGL. Orbit falls back to the CPU automatically if OpenGL is not available
+- **Global shortcuts** that work on Wayland through the desktop portal: start/stop streaming and recording, mute microphone or desktop audio, switch to scene 1–9
 - **Scene transitions**: cut, fade, fade to black and slide with adjustable duration
 - **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks such as TuxMeeter or Soundpad_Linux) or any **input device** (microphones), as many as you like
 - **Recording** as MKV (crash-safe) or fragmented MP4
@@ -23,6 +26,8 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - Status bar with live/recording timer, CPU usage and frame rate
 - Movable docks with layout reset, dark, light and system theme
 - English and German interface
+
+![Filters](docs/filters.png)
 
 ## Screen capture without prompts
 
@@ -36,16 +41,30 @@ On Wayland, screen capture goes through the ScreenCast portal. Orbit asks the po
 
 To pick a different screen or window: *Properties → Choose a different source*.
 
+## Global shortcuts
+
+Enable them under *File → Global shortcuts → Enable global shortcuts*. KDE asks once to confirm them and remembers your choice. Change the keys with *Change shortcuts …* or in the system settings under *Keyboard → Shortcuts → Orbit Broadcast Studio*.
+
+| Action | Default |
+|---|---|
+| Start/stop streaming | `Ctrl+Shift+F9` |
+| Start/stop recording | `Ctrl+Shift+F10` |
+| Mute/unmute microphone | `Ctrl+Shift+M` |
+| Mute/unmute desktop audio | `Ctrl+Shift+D` |
+| Switch to scene 1–9 | `Ctrl+Shift+1` … `Ctrl+Shift+9` |
+
+Global shortcuts need a desktop that implements the GlobalShortcuts portal, such as KDE Plasma 5.27 or newer.
+
 ## Requirements
 
 - Linux with PipeWire (including `pipewire-pulse`) and xdg-desktop-portal
-- Python ≥ 3.10 with PySide6 (incl. QtWebEngine for browser sources) and PyGObject
+- Python ≥ 3.10 with PySide6 (incl. QtWebEngine for browser sources), PyGObject and pycairo (for the mask filter)
 - GStreamer 1.20+ with the base, good and bad plugins, `pipewire-gstreamer`, x264 and libav
 
 On Fedora/Nobara (x264 and libav come from RPM Fusion, which is already enabled on Nobara):
 
 ```bash
-sudo dnf install python3-pyside6 python3-gobject python3-gstreamer1 \
+sudo dnf install python3-pyside6 python3-gobject python3-cairo python3-gstreamer1 \
     gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
     gstreamer1-plugins-ugly gstreamer1-libav pipewire-gstreamer
 ```
@@ -87,6 +106,7 @@ src/orbit/
 ├── portal.py       ScreenCast portal over D-Bus incl. restore tokens
 ├── sources.py      GStreamer bins for every source type
 ├── browser.py      offscreen QtWebEngine pages fed into the pipeline
+├── filters.py      source filters (chroma key, crop, color, mask, flip)
 ├── audio.py        output/input device discovery
 ├── outputs.py      recording and streaming pipelines
 ├── encoders.py     encoder detection and settings
@@ -94,7 +114,7 @@ src/orbit/
 └── ui/             main window, preview, mixer, dialogs, theme, icons
 ```
 
-The main pipeline always runs. Recording and streaming are separate pipelines that receive the mixed frames and audio through `appsink` → `appsrc`, so they start and stop cleanly without touching the preview.
+The main pipeline always runs. Sources are mixed with `glvideomixer` on the GPU (or `compositor` on the CPU). Recording and streaming are separate pipelines that receive the mixed frames and audio through `appsink` → `appsrc`, so they start and stop cleanly without touching the preview.
 
 ## Development
 
@@ -104,11 +124,10 @@ ruff check .
 pytest
 ```
 
-## Known limitations
+## Not included (yet)
 
-- No filters (chroma key, masks, …) yet
-- No global hotkeys
-- Compositing runs on the CPU, so a 1440p/4K canvas with many sources costs noticeable CPU time
+- Studio mode (preview/program) and a virtual camera
+- Browser audio is not a separate mixer channel; it plays through your default output
 
 ## License
 
