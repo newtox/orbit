@@ -1,0 +1,15 @@
+import os
+from pathlib import Path
+
+APP_NAME = "Orbit"
+APP_TITLE = "Orbit Broadcast Studio"
+APP_ID = "orbit"
+DESKTOP_ID = "de.newtox.Orbit"
+REPO_URL = "https://github.com/newtox/orbit"
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / APP_ID
+CONFIG_FILE = CONFIG_DIR / "config.json"
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / APP_ID
+
+SAMPLE_RATE = 48000
+PREVIEW_FPS = 30
+BROWSER_CSS = "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }"

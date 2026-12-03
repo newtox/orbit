@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orbit-broadcast-studio"
+dynamic = ["version"]
+description = "OBS-style recording and streaming studio for Linux with PipeWire, GStreamer and Qt"
+readme = "README.md"
+license = "CC-BY-NC-SA-4.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Justin", email = "justin.lys26@gmail.com" }]
+requires-python = ">=3.10"
+dependencies = ["PySide6", "PyGObject"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://github.com/newtox/orbit"
+Issues = "https://github.com/newtox/orbit/issues"
+
+[project.gui-scripts]
+orbit = "orbit.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "orbit.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+orbit = ["locales/*.json", "resources/*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/orbit/gst.py" = ["E402"]
+"tests/test_audio.py" = ["E402"]
