@@ -263,6 +263,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene_list.model().rowsAboutToBeMoved.connect(self._scenes_drag_started)
         self.scene_list.model().rowsMoved.connect(self._scenes_dragged)
         self.scene_list.currentRowChanged.connect(self._switch_scene)
+        self.scene_list.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.scene_list.customContextMenuRequested.connect(self._scene_menu)
         self.scene_list.itemChanged.connect(self._rename_scene)
         buttons = [
             tool("plus", tr("Add scene"), self._add_scene),
@@ -283,8 +285,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.source_list.currentItemChanged.connect(self._source_selected)
         self.source_list.itemDoubleClicked.connect(lambda item: self._properties(item.data(ID_ROLE)))
         self.source_list.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
-        self.source_list.customContextMenuRequested.connect(
-            lambda pos: self._context_menu(self._current_source() or "", self.source_list.mapToGlobal(pos)))
+        self.source_list.customContextMenuRequested.connect(self._source_list_menu)
         add = tool("plus", tr("Add source"))
         add.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         self.add_menu = QtWidgets.QMenu(add)
@@ -562,6 +563,41 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         scene["name"] = name
         self.schedule_save()
+
+    def _source_list_menu(self, pos):
+        row = self.source_list.itemAt(pos)
+        if row is None:
+            self.source_list.setCurrentItem(None)
+            sid = ""
+        else:
+            self.source_list.setCurrentItem(row)
+            sid = row.data(ID_ROLE)
+        self._context_menu(sid, self.source_list.viewport().mapToGlobal(pos))
+
+    def _scene_menu(self, pos):
+        row = self.scene_list.itemAt(pos)
+        menu = QtWidgets.QMenu(self)
+        if row is not None:
+            self.scene_list.setCurrentItem(row)
+            index = self.scene_list.row(row)
+            menu.addAction(tr("Rename …"), lambda: self.scene_list.editItem(row))
+            menu.addAction(icon("copy"), tr("Duplicate"), self._duplicate_scene)
+            paste = menu.addAction(tr("Paste source (reference)"), lambda: self._paste_source(False))
+            paste_copy = menu.addAction(tr("Paste source (duplicate)"), lambda: self._paste_source(True))
+            can_paste = self.clipboard is not None and self.engine.find_source(self.clipboard["source"]) is not None
+            paste.setEnabled(can_paste)
+            paste_copy.setEnabled(can_paste)
+            menu.addSeparator()
+            up = menu.addAction(icon("up"), tr("Move up"), lambda: self._move_scene(-1))
+            down = menu.addAction(icon("down"), tr("Move down"), lambda: self._move_scene(1))
+            up.setEnabled(index > 0)
+            down.setEnabled(index < len(self.cfg["scenes"]) - 1)
+            menu.addSeparator()
+            remove = menu.addAction(icon("trash"), tr("Remove"), self._remove_scene)
+            remove.setEnabled(len(self.cfg["scenes"]) > 1)
+            menu.addSeparator()
+        menu.addAction(icon("plus"), tr("Add scene"), self._add_scene)
+        menu.exec(self.scene_list.viewport().mapToGlobal(pos))
 
     def _scenes_drag_started(self, *_args):
         if not self.updating:
