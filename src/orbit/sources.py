@@ -1,6 +1,6 @@
 from . import filters
 from .audio import capture_device, gain_to_volume
-from .gst import Gst, PipelineError, capsfilter, find_device, link_many, make, set_prop
+from .gst import Gst, PipelineError, capsfilter, device_path, find_device, link_many, make, set_prop
 from .i18n import tr
 
 TEXT_PADDING = 12
@@ -111,11 +111,17 @@ def appsrc_bin(sid, width, height, fps):
 
 def webcam_bin(sid, settings):
     device = find_device("Video/Source", settings.get("device", ""))
-    source = device.create_element(None) if device else None
+    path = device_path(device).removeprefix("v4l2:") if device else ""
+    if not path.startswith("/dev/"):
+        stored = str(settings.get("path", "")).removeprefix("v4l2:")
+        path = stored if stored.startswith("/dev/") else ""
+    source = None
+    if path:
+        source = make("v4l2src", device=path)
+    elif device is not None:
+        source = device.create_element(None)
     if source is None:
         source = make("v4l2src")
-        if settings.get("path"):
-            set_prop(source, "device", settings["path"])
     head = [source]
     parts = []
     resolution = str(settings.get("resolution", "Auto"))
