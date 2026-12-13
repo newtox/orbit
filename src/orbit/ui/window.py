@@ -419,12 +419,11 @@ class MainWindow(QtWidgets.QMainWindow):
         "transitions": (210, 280),
         "controls": (200, 260),
     }
-    MIXER_WIDTHS = {False: 170, True: 540}
 
     def _apply_dock_limits(self):
         for key, (low, high) in self.DOCK_WIDTHS.items():
             if key == "mixer":
-                low = self.MIXER_WIDTHS[bool(self.cfg["mixer"].get("horizontal"))]
+                low = self.mixer.minimum_width()
             for widget in (self.docks[key], self.docks[key].widget()):
                 widget.setMinimumWidth(low)
                 widget.setMaximumWidth(high if high is not None else 16777215)
@@ -575,6 +574,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def refresh_mixer(self):
         strips = self.mixer.set_channels(self.cfg["audio"], bool(self.cfg["mixer"].get("horizontal")))
+        if "mixer" in getattr(self, "docks", {}):
+            self._apply_dock_limits()
         for strip in strips.values():
             strip.gainChanged.connect(self._set_gain)
             strip.muteChanged.connect(self._set_mute)
@@ -586,7 +587,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _set_mixer_horizontal(self, horizontal):
         self.cfg["mixer"]["horizontal"] = bool(horizontal)
-        self._apply_dock_limits()
         if self.mixer_layout_action.isChecked() != bool(horizontal):
             self.mixer_layout_action.setChecked(bool(horizontal))
         QtCore.QTimer.singleShot(0, self.refresh_mixer)

@@ -293,7 +293,19 @@ class MixerPanel(QtWidgets.QWidget):
             layout.addWidget(self.hint)
         layout.addStretch()
         self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        sample = next(iter(self.strips.values()), None)
+        if self.horizontal:
+            height = sample.sizeHint().height() if sample is not None else 40
+        else:
+            height = sample.minimumSizeHint().height() if sample is not None else 40
+        self.scroll.setMinimumHeight(height + 4)
         return self.strips
+
+    def minimum_width(self):
+        if self.horizontal:
+            return 540
+        shown = min(max(1, len(self.strips)), 4)
+        return shown * 124 + (shown - 1) * 8 + 34
 
     def push(self, cid, peaks):
         strip = self.strips.get(cid)
