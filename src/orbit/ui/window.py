@@ -416,8 +416,8 @@ class MainWindow(QtWidgets.QMainWindow):
         "scenes": (170, None),
         "sources": (220, None),
         "mixer": (170, None),
-        "transitions": (210, 280),
-        "controls": (200, 260),
+        "transitions": (210, None),
+        "controls": (200, None),
     }
 
     def _apply_dock_limits(self):
