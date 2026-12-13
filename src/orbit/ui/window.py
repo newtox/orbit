@@ -247,6 +247,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _build_sources(self):
         self.source_list = QtWidgets.QListWidget()
+        self.source_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
+        self.source_list.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
+        self.source_list.model().rowsMoved.connect(self._sources_dragged)
         self.source_list.currentItemChanged.connect(self._source_selected)
         self.source_list.itemDoubleClicked.connect(lambda item: self._properties(item.data(ID_ROLE)))
         self.source_list.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
@@ -575,6 +578,23 @@ class MainWindow(QtWidgets.QMainWindow):
         source = self._find(sid)
         if source is not None:
             self._move_to(sid, self.scene_items().index(source) + delta)
+
+    def _sources_dragged(self, *_args):
+        if self.updating:
+            return
+        QtCore.QTimer.singleShot(0, self._apply_drag_order)
+
+    def _apply_drag_order(self):
+        order = [self.source_list.item(row).data(ID_ROLE) for row in range(self.source_list.count())]
+        items = self.scene_items()
+        by_id = {source["id"]: source for source in items}
+        if sorted(order) != sorted(by_id):
+            self.refresh_sources()
+            return
+        items[:] = [by_id[sid] for sid in order]
+        self.engine.apply_layout()
+        self.refresh_sources(select=self._current_source())
+        self.schedule_save()
 
     def _move_to(self, sid, target):
         items = self.scene_items()
