@@ -27,25 +27,64 @@ def profile():
         storage.mkdir(parents=True, exist_ok=True)
         _profile.setPersistentStoragePath(str(storage))
         _profile.setCachePath(str(storage / "cache"))
+        _profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        agent = _profile.httpUserAgent()
+        _profile.setHttpUserAgent(" ".join(part for part in agent.split() if not part.startswith("QtWebEngine/")))
     return _profile
 
 
-class ExternalLinkPage(QObject):
+LOGIN_HOSTS = (
+    "accounts.google.com",
+    "accounts.youtube.com",
+    "consent.youtube.com",
+    "consent.google.com",
+    "id.twitch.tv",
+    "passport.twitch.tv",
+)
+
+
+def is_login(url):
+    host = url.host().lower()
+    if any(host == name or host.endswith("." + name) for name in LOGIN_HOSTS):
+        return True
+    return host.endswith("twitch.tv") and url.path().startswith(("/login", "/signup", "/passport"))
+
+
+class PopupPage(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.page = QWebEnginePage(profile(), self)
-        self.page.urlChanged.connect(self._open)
+        self.window = None
+        self.page = _dock_page_class()(profile(), self)
+        self.page.urlChanged.connect(self._route)
+        self.page.windowCloseRequested.connect(self._close)
 
-    def _open(self, url):
-        if url.isValid() and url.scheme() in ("http", "https"):
+    def _route(self, url):
+        if self.window is not None or not url.isValid() or url.isEmpty():
+            return
+        if is_login(url):
+            self.window = QWebEngineView()
+            self.window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.window.setPage(self.page)
+            self.window.setWindowTitle(url.host())
+            self.window.resize(520, 720)
+            self.window.destroyed.connect(self.deleteLater)
+            self.window.show()
+            return
+        if url.scheme() in ("http", "https"):
             QDesktopServices.openUrl(url)
         self.deleteLater()
+
+    def _close(self):
+        if self.window is not None:
+            self.window.close()
+        else:
+            self.deleteLater()
 
 
 def _dock_page_class():
     class DockPage(QWebEnginePage):
         def createWindow(self, _type):
-            return ExternalLinkPage(self).page
+            return PopupPage(self.parent()).page
 
     return DockPage
 
@@ -54,7 +93,8 @@ def dock_view(url, parent=None):
     view = QWebEngineView(parent)
     page = _dock_page_class()(profile(), view)
     view.setPage(page)
-    view.setUrl(resolve_url(url))
+    if url:
+        view.setUrl(resolve_url(url))
     return view
 
 

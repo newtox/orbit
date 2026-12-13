@@ -1,26 +1,89 @@
-from urllib.parse import quote
+import html
+import re
+from urllib.parse import parse_qs, quote, urlencode
 
 from PySide6 import QtCore, QtWidgets
 
 from .. import browser, config
 from ..i18n import tr
 
+YOUTUBE_LIVE = re.compile(r"^https?://(?:www\.|m\.)?youtube\.com/(@[\w.\-]+|channel/UC[\w\-]+|c/[\w.\-]+)/live/?$",
+                          re.IGNORECASE)
+RETRY_MS = 60_000
+
+
+def twitch_name(channel):
+    text = channel.strip()
+    match = re.search(r"twitch\.tv/(?:popout/|moderator/)?([\w]+)", text, re.IGNORECASE)
+    if match:
+        text = match.group(1)
+    return quote(text.lstrip("@").lower())
+
 
 def twitch_chat_url(channel, dark=True):
-    name = quote(channel.strip().lstrip("@").lower())
-    return f"https://www.twitch.tv/popout/{name}/chat" + ("?darkpopout" if dark else "?popout=")
+    return f"https://www.twitch.tv/popout/{twitch_name(channel)}/chat" + ("?darkpopout" if dark else "?popout=")
+
+
+def twitch_mod_url(channel):
+    return f"https://www.twitch.tv/moderator/{twitch_name(channel)}"
+
+
+def youtube_live_url(channel):
+    text = channel.strip()
+    match = re.search(r"youtube\.com/(@[\w.\-]+|channel/UC[\w\-]+|c/[\w.\-]+)", text, re.IGNORECASE)
+    if match:
+        path = match.group(1)
+    elif text.startswith("UC") and len(text) == 24:
+        path = f"channel/{text}"
+    else:
+        path = "@" + text.lstrip("@")
+    return f"https://www.youtube.com/{path}/live"
+
+
+def is_youtube_live(url):
+    return bool(YOUTUBE_LIVE.match(url.strip()))
+
+
+def youtube_chat_url(video_id, dark=True):
+    query = {"is_popout": "1", "v": video_id}
+    if dark:
+        query["dark_theme"] = "1"
+    return "https://www.youtube.com/live_chat?" + urlencode(query)
+
+
+def video_id(url):
+    if url.host().lower().endswith("youtube.com") and url.path() == "/watch":
+        values = parse_qs(url.query()).get("v")
+        return values[0] if values else ""
+    return ""
+
+
+def login_url(url):
+    if "twitch.tv" in url:
+        return "https://www.twitch.tv/login"
+    if "youtube.com" in url:
+        return "https://accounts.google.com/ServiceLogin?" + urlencode(
+            {"service": "youtube", "continue": "https://www.youtube.com/"})
+    return ""
 
 
 class BrowserDock(QtWidgets.QDockWidget):
-    def __init__(self, entry, parent=None):
+    def __init__(self, entry, parent=None, dark=True):
         super().__init__(entry["title"], parent)
         self.entry = entry
         self.url = entry["url"]
+        self.dark = dark
         self.setObjectName(f"browser-{entry['id']}")
         self.setMinimumWidth(240)
-        self.view = browser.dock_view(entry["url"], self)
+        self.view = browser.dock_view("", self)
         self.view.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._menu)
+        self.view.urlChanged.connect(self._url_changed)
+        self.view.loadFinished.connect(self._loaded)
+        self.retry = QtCore.QTimer(self)
+        self.retry.setSingleShot(True)
+        self.retry.setInterval(RETRY_MS)
+        self.retry.timeout.connect(self.home)
         outer = QtWidgets.QWidget()
         outer_layout = QtWidgets.QVBoxLayout(outer)
         outer_layout.setContentsMargins(6, 0, 6, 6)
@@ -31,19 +94,76 @@ class BrowserDock(QtWidgets.QDockWidget):
         frame_layout.addWidget(self.view)
         outer_layout.addWidget(frame)
         self.setWidget(outer)
+        self.home()
+
+    def youtube(self):
+        return is_youtube_live(self.url)
+
+    def home(self):
+        self.retry.stop()
+        self.view.setUrl(browser.resolve_url(self.url))
 
     def update_entry(self, entry):
         self.entry = entry
         self.setWindowTitle(entry["title"])
         if entry["url"] != self.url:
             self.url = entry["url"]
-            self.view.setUrl(browser.resolve_url(entry["url"]))
+            self.home()
+
+    def _url_changed(self, url):
+        if not self.youtube():
+            return
+        found = video_id(url)
+        if found:
+            self.view.setUrl(QtCore.QUrl(youtube_chat_url(found, self.dark)))
+
+    def _loaded(self, _ok):
+        if not self.youtube():
+            return
+        url = self.view.url()
+        host = url.host().lower()
+        if browser.is_login(url) or video_id(url) or url.path().startswith("/live_chat"):
+            return
+        if host.endswith("youtube.com"):
+            self.view.page().runJavaScript(
+                "(function(){var l=document.querySelector('link[rel=canonical]');"
+                "var m=document.querySelector('meta[itemprop=isLiveBroadcast]');"
+                "return (l?l.href:'')+'|'+(m?'1':'');})()", 0, self._canonical)
+
+    def _canonical(self, result):
+        if not self.youtube():
+            return
+        href, _, live = str(result or "").partition("|")
+        found = video_id(QtCore.QUrl(href)) if href else ""
+        if found and live:
+            self.view.setUrl(QtCore.QUrl(youtube_chat_url(found, self.dark)))
+        else:
+            self._show_offline()
+
+    def _show_offline(self):
+        title = html.escape(tr("No live stream right now"))
+        text = html.escape(tr("The chat appears as soon as the channel is live or has a scheduled stream. "
+                              "Orbit checks again every minute, or use Reload in the right-click menu."))
+        colors = ("#18181b", "#efeff1", "#adadb8") if self.dark else ("#ffffff", "#0e0e10", "#53535f")
+        self.view.setHtml(
+            f"<html><body style='background:{colors[0]};color:{colors[1]};font-family:sans-serif;"
+            f"padding:24px'><h3>{title}</h3><p style='color:{colors[2]}'>{text}</p></body></html>")
+        self.retry.start()
+
+    def _login(self):
+        target = login_url(self.url)
+        if target:
+            self.retry.stop()
+            self.view.setUrl(QtCore.QUrl(target))
 
     def _menu(self, position):
         menu = QtWidgets.QMenu(self)
         menu.addAction(tr("Back"), self.view.back).setEnabled(self.view.history().canGoBack())
-        menu.addAction(tr("Reload"), self.view.reload)
-        menu.addAction(tr("Open start page"), lambda: self.view.setUrl(browser.resolve_url(self.url)))
+        menu.addAction(tr("Reload"), self.home if self.youtube() else self.view.reload)
+        menu.addAction(tr("Open start page"), self.home)
+        if login_url(self.url):
+            menu.addSeparator()
+            menu.addAction(tr("Log in …"), self._login)
         menu.exec(self.view.mapToGlobal(position))
 
 
@@ -53,7 +173,7 @@ class BrowserDocksDialog(QtWidgets.QDialog):
         self.dark = dark
         self.setWindowTitle(tr("Browser docks"))
         self.setWindowFlag(QtCore.Qt.WindowType.WindowMaximizeButtonHint, False)
-        self.resize(640, 340)
+        self.resize(680, 360)
         layout = QtWidgets.QVBoxLayout(self)
         hint = QtWidgets.QLabel(tr("Every entry becomes its own dock, for example a stream chat, an activity feed "
                                    "or a dashboard. You can log in inside the dock, the login is kept."))
@@ -71,13 +191,18 @@ class BrowserDocksDialog(QtWidgets.QDialog):
             self._add_row(entry["title"], entry["url"], entry["id"])
 
         row = QtWidgets.QHBoxLayout()
-        add = QtWidgets.QPushButton(tr("Add"))
+        twitch = QtWidgets.QPushButton(tr("Twitch …"))
+        twitch_menu = QtWidgets.QMenu(twitch)
+        twitch_menu.addAction(tr("Twitch chat"), self._add_twitch_chat)
+        twitch_menu.addAction(tr("Twitch mod view"), self._add_twitch_mod)
+        twitch.setMenu(twitch_menu)
+        youtube = QtWidgets.QPushButton(tr("YouTube chat …"))
+        youtube.clicked.connect(self._add_youtube)
+        add = QtWidgets.QPushButton(tr("Other page"))
         add.clicked.connect(self._add_empty)
-        twitch = QtWidgets.QPushButton(tr("Add Twitch chat …"))
-        twitch.clicked.connect(self._add_twitch)
         remove = QtWidgets.QPushButton(tr("Remove"))
         remove.clicked.connect(self._remove)
-        for button in (add, twitch, remove):
+        for button in (twitch, youtube, add, remove):
             row.addWidget(button)
         row.addStretch()
         layout.addLayout(row)
@@ -104,10 +229,24 @@ class BrowserDocksDialog(QtWidgets.QDialog):
         self.table.setCurrentCell(row, 1)
         self.table.editItem(self.table.item(row, 1))
 
-    def _add_twitch(self):
-        channel, ok = QtWidgets.QInputDialog.getText(self, tr("Add Twitch chat …"), tr("Twitch channel:"))
-        if ok and channel.strip():
+    def _ask(self, title, label):
+        text, ok = QtWidgets.QInputDialog.getText(self, title, label)
+        return text.strip() if ok else ""
+
+    def _add_twitch_chat(self):
+        channel = self._ask(tr("Twitch chat"), tr("Twitch channel:"))
+        if channel:
             self._add_row(tr("Twitch chat"), twitch_chat_url(channel, self.dark))
+
+    def _add_twitch_mod(self):
+        channel = self._ask(tr("Twitch mod view"), tr("Twitch channel:"))
+        if channel:
+            self._add_row(tr("Twitch mod view"), twitch_mod_url(channel))
+
+    def _add_youtube(self):
+        channel = self._ask(tr("YouTube chat …"), tr("YouTube channel (@name, channel ID or link):"))
+        if channel:
+            self._add_row(tr("YouTube chat"), youtube_live_url(channel))
 
     def _remove(self):
         rows = sorted({index.row() for index in self.table.selectedIndexes()}, reverse=True)

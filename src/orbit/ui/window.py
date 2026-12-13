@@ -450,7 +450,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _add_browser_dock(self, entry):
         if not browser.available():
             return None
-        dock = BrowserDock(entry, self)
+        dark = self.palette().color(QtGui.QPalette.ColorRole.Window).lightness() < 128
+        dock = BrowserDock(entry, self, dark)
         self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
         self.browser_docks[entry["id"]] = dock
         self.resizeDocks([dock], [340], QtCore.Qt.Orientation.Horizontal)
