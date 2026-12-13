@@ -1,6 +1,6 @@
 import itertools
 
-from . import filters
+from . import filters, v4l2
 from .audio import capture_device, gain_to_volume
 from .gst import Gst, PipelineError, capsfilter, device_path, find_device, link_many, make, set_prop
 from .i18n import tr
@@ -29,7 +29,7 @@ def default_settings(kind, width, height):
     if kind == "browser":
         return {"url": "https://", "width": width, "height": height, "fps": 30, "css": "", "muted": False}
     if kind == "webcam":
-        return {"device": "", "path": "", "resolution": "Auto", "fps": "Auto"}
+        return {"device": "", "path": "", "resolution": "Auto", "fps": "Auto", "controls": {}}
     if kind == "image":
         return {"path": ""}
     if kind == "color":
@@ -123,6 +123,7 @@ def webcam_bin(sid, settings):
         path = stored if stored.startswith("/dev/") and not name else ""
     source = None
     if path:
+        v4l2.apply(path, settings.get("controls"))
         source = make("v4l2src", device=path)
     elif device is not None:
         source = device.create_element(None)

@@ -15,6 +15,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **No permission prompt on every start under KDE**: screen and window capture remember your choice (see [below](#screen-capture-without-prompts))
 - **Live preview** that renders at the actual size of the preview area (sharp on HiDPI). Drag sources with the mouse, resize at the corners (Shift = free aspect ratio), snap to edges and center (Ctrl = off), arrow keys for fine tuning, right-click menu for fit/stretch/center/order
 - **Show/hide and lock** every source straight from the source list
+- **Camera settings** for video capture devices: zoom, pan, tilt, focus, exposure, white balance and everything else the camera offers, applied live and restored on every start
 - **Filters** per source with live preview: chroma key, crop, color correction (brightness, contrast, saturation, hue, gamma, opacity), mask (rounded corners, circle or PNG image) and mirror/rotate
 - **GPU renderer**: all sources are mixed on the graphics card with OpenGL. Orbit falls back to the CPU automatically if OpenGL is not available
 - **Global shortcuts** that work on Wayland through the desktop portal: start/stop streaming and recording, mute microphone or desktop audio, switch to scene 1–9

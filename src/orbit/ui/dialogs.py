@@ -11,7 +11,9 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -20,10 +22,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import audio, encoders
+from .. import audio, encoders, v4l2
 from ..gst import device_path, list_devices
 from ..i18n import tr
 from ..sources import TEXT_PADDING, type_label
+from .camera_dialog import CameraDialog
 
 
 class ColorButton(QPushButton):
@@ -78,6 +81,9 @@ def _buttons(dialog, layout):
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
+    layout.addStrut(dialog.minimumWidth())
+    layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+    dialog.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
 
 
 def _spin(low, high, value, suffix=""):
@@ -163,6 +169,14 @@ class SourceDialog(QDialog):
         if index >= 0:
             self.device.setCurrentIndex(index)
         form.addRow(tr("Device"), self.device)
+        self.controls = dict(self.settings.get("controls") or {})
+        self.saved_controls = dict(self.controls)
+        self.control_defaults = {}
+        self.camera_path = ""
+        self.device.currentIndexChanged.connect(self._device_changed)
+        camera = QPushButton(tr("Camera settings …"))
+        camera.clicked.connect(self._camera_settings)
+        form.addRow("", camera)
         self.resolution = QComboBox()
         self.resolution.setEditable(True)
         self.resolution.addItems(["Auto", "640x480", "1280x720", "1920x1080", "2560x1440", "3840x2160"])
@@ -173,6 +187,35 @@ class SourceDialog(QDialog):
         self.fps.addItems(["Auto", "15", "24", "30", "60"])
         self.fps.setCurrentText(str(self.settings.get("fps", "Auto")))
         form.addRow(tr("FPS"), self.fps)
+
+    def _device_path(self):
+        return str(self.device.currentData()[1] or "").removeprefix("v4l2:")
+
+    def _device_changed(self, _index):
+        self.controls = {}
+
+    def _camera_settings(self):
+        path = self._device_path()
+        if not v4l2.is_device(path):
+            QMessageBox.information(self, tr("Camera settings"), tr("Choose a specific device first."))
+            return
+        self.camera_path = path
+        try:
+            dialog = CameraDialog(path, self.controls, self)
+        except OSError as exc:
+            QMessageBox.warning(self, tr("Camera settings"),
+                                tr("The camera settings could not be opened: {error}", error=exc.strerror or exc))
+            return
+        for cid, value in dialog.defaults.items():
+            self.control_defaults.setdefault(cid, value)
+        if dialog.exec():
+            self.controls = dialog.values
+
+    def reject(self):
+        if self.item["type"] == "webcam" and self.controls != self.saved_controls:
+            restore = {cid: self.saved_controls.get(cid, default) for cid, default in self.control_defaults.items()}
+            v4l2.apply(self.camera_path, restore)
+        super().reject()
 
     def _build_image(self, form):
         self.path = QLineEdit(self.settings.get("path", ""))
@@ -236,6 +279,7 @@ class SourceDialog(QDialog):
             settings["path"] = path
             settings["resolution"] = self.resolution.currentText().strip() or "Auto"
             settings["fps"] = self.fps.currentText().strip() or "Auto"
+            settings["controls"] = self.controls
         elif kind == "image":
             settings["path"] = self.path.text().strip()
         elif kind == "color":
