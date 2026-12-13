@@ -155,7 +155,11 @@ class SourceDialog(QDialog):
         self.device.addItem(tr("Default"), ("", ""))
         for device in list_devices("Video/Source"):
             self.device.addItem(device.get_display_name(), (device.get_display_name(), device_path(device)))
-        index = self.device.findText(self.settings.get("device", ""))
+        name = self.settings.get("device", "")
+        index = self.device.findText(name)
+        if index < 0 and name:
+            self.device.addItem(tr("{name} (unavailable)", name=name), (name, self.settings.get("path", "")))
+            index = self.device.count() - 1
         if index >= 0:
             self.device.setCurrentIndex(index)
         form.addRow(tr("Device"), self.device)

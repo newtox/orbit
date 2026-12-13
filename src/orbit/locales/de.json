@@ -230,6 +230,7 @@
   "Update it the same way you installed it, or download the AppImage.": "Aktualisiere es so, wie du es installiert hast, oder lade das AppImage herunter.",
   "Video": "Video",
   "Video Capture Device": "Videoaufnahmegerät",
+  "Video capture device “{name}” is not connected": "Videoaufnahmegerät „{name}“ ist nicht angeschlossen",
   "Web pages (*.html *.htm)": "Webseiten (*.html *.htm)",
   "Width": "Breite",
   "Window Capture": "Fensteraufnahme",

@@ -113,11 +113,14 @@ def appsrc_bin(sid, width, height, fps):
 
 
 def webcam_bin(sid, settings):
-    device = find_device("Video/Source", settings.get("device", ""))
+    name = settings.get("device", "")
+    device = find_device("Video/Source", name)
+    if name and device is None:
+        raise PipelineError(tr("Video capture device “{name}” is not connected", name=name))
     path = device_path(device).removeprefix("v4l2:") if device else ""
     if not path.startswith("/dev/"):
         stored = str(settings.get("path", "")).removeprefix("v4l2:")
-        path = stored if stored.startswith("/dev/") else ""
+        path = stored if stored.startswith("/dev/") and not name else ""
     source = None
     if path:
         source = make("v4l2src", device=path)
