@@ -31,6 +31,7 @@ DEFAULTS = {
     "audio": DEFAULT_AUDIO,
     "transition": {"kind": "fade", "duration": 300},
     "hotkeys": {"enabled": False},
+    "updates": {"check": True, "skipped": ""},
     "scenes": [{"name": "Scene 1", "sources": []}],
     "current_scene": 0,
     "window": {},

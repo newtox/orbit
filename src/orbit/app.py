@@ -2,7 +2,7 @@ import os
 import signal
 import sys
 
-from . import config, portal
+from . import config, portal, updater
 from .constants import APP_ID, APP_TITLE, CONFIG_FILE, DESKTOP_ID
 from .gst import GLib, Gst, has
 from .i18n import tr
@@ -111,7 +111,11 @@ def run(argv):
     portal.register_app(DESKTOP_ID)
     window = MainWindow(cfg)
     window.show()
-    return app.exec()
+    code = app.exec()
+    if window.restart_command:
+        command = window.restart_command
+        os.execve(command[0], command, updater.clean_environment(os.environ))
+    return code
 
 
 def main():

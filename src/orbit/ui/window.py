@@ -1,12 +1,10 @@
 import copy
-import subprocess
-import sys
 import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .. import __version__, browser, config
+from .. import __version__, browser, config, updater
 from ..constants import APP_TITLE, REPO_URL
 from ..engine import Engine
 from ..gst import PipelineError
@@ -22,6 +20,7 @@ from .icons import TYPE_ICONS, icon
 from .mixer import MixerPanel, channel_title
 from .preview import Preview
 from .style import COLORS, apply_theme
+from .update import Updater
 from .widgets import card, tool
 
 ID_ROLE = QtCore.Qt.ItemDataRole.UserRole
@@ -99,6 +98,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.engine = Engine(cfg, self)
         self.outputs = {"record": None, "stream": None}
         self.updating = False
+        self.restart_command = None
+        self.updater = Updater(self)
         self.cpu = CpuMeter()
         self.last_frames = (time.monotonic(), 0)
 
@@ -146,6 +147,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.shortcuts = None
         if self.cfg["hotkeys"].get("enabled"):
             QtCore.QTimer.singleShot(500, self._start_shortcuts)
+        if self.cfg["updates"].get("check", True):
+            QtCore.QTimer.singleShot(8000, lambda: self.updater.check_now(manual=False))
 
         app = QtWidgets.QApplication.instance()
         if hasattr(app.styleHints(), "colorSchemeChanged"):
@@ -388,7 +391,18 @@ class MainWindow(QtWidgets.QMainWindow):
         help_menu = bar.addMenu(tr("&Help"))
         self._mark(help_menu.addAction(tr("Project on GitHub"),
                                        lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(REPO_URL))), "github")
+        self._mark(help_menu.addAction(tr("Check for updates …"), lambda: self.updater.check_now(manual=True)),
+                   "update")
+        auto_update = help_menu.addAction(tr("Check for updates at start"))
+        auto_update.setCheckable(True)
+        auto_update.setChecked(bool(self.cfg["updates"].get("check", True)))
+        auto_update.toggled.connect(self._set_update_check)
+        help_menu.addSeparator()
         self._mark(help_menu.addAction(tr("About {app}", app=APP_TITLE), self._about), "info")
+
+    def _set_update_check(self, enabled):
+        self.cfg["updates"]["check"] = bool(enabled)
+        self.schedule_save()
 
     def _mark(self, action, name):
         action.setProperty("icon_name", name)
@@ -982,14 +996,15 @@ class MainWindow(QtWidgets.QMainWindow):
             if any(self.outputs.values()):
                 QtWidgets.QMessageBox.information(self, APP_TITLE, tr("Stop streaming and recording first."))
                 return
+            self.restart_command = updater.relaunch_command()
             self.close()
-            subprocess.Popen([sys.executable, "-m", "orbit"], start_new_session=True)
 
     def closeEvent(self, event):
         if any(self.outputs.values()):
             answer = QtWidgets.QMessageBox.question(
                 self, APP_TITLE, tr("Streaming or recording is still running. Stop it and exit?"))
             if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+                self.restart_command = None
                 event.ignore()
                 return
         for output in list(self.outputs.values()):

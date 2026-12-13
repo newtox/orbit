@@ -25,6 +25,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **Hardware encoding** picked automatically: NVENC, VA-API (AMD/Intel), otherwise x264/OpenH264
 - Status bar with live/recording timer, CPU usage and frame rate
 - Movable docks with layout reset, dark, light and system theme
+- **Updates itself**: the AppImage finds new releases and installs them with one click
 - English and German interface
 
 ![Filters](docs/filters.png)
@@ -108,6 +109,15 @@ Without installing, from the repository:
 PYTHONPATH=src python3 -m orbit
 ```
 
+## Updates
+
+The AppImage checks GitHub for a new release a few seconds after it starts. If there is one, it asks whether to install it: Orbit downloads the new AppImage, checks it against the release checksum, replaces the old file under the same name and restarts. While you are streaming or recording it only shows a note in the status bar.
+
+- *Help → Check for updates …* checks right away
+- *Help → Check for updates at start* turns the automatic check off
+- *Skip this version* hides an update until the next one comes out
+- Installed with the install script, Orbit only tells you about the new version; update it with `git pull` and `./install.sh`
+
 ## Usage tips
 
 - **Overlays**: add a *Browser* source and paste the overlay URL from StreamElements, Streamlabs or SoundAlerts. The default size is your canvas size, the background is transparent.
@@ -132,6 +142,7 @@ src/orbit/
 ├── outputs.py      recording and streaming pipelines
 ├── encoders.py     encoder detection and settings
 ├── transitions.py  transition curves
+├── updater.py      update check and AppImage self-update
 └── ui/             main window, preview, mixer, dialogs, theme, icons
 ```
 
