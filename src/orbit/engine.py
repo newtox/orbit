@@ -44,6 +44,7 @@ class Engine(QObject):
         self.preview_caps = None
         self.preview_size = (960, 540)
         self.slots = {}
+        self.closing = {}
         self.audio = {}
         self.portals = {}
         self.portal_queue = []
@@ -263,6 +264,9 @@ class Engine(QObject):
         if self.pipeline is None:
             return
         sid = item["id"]
+        if sid in self.closing:
+            self.closing[sid]["waiters"].append(lambda: self._add_when_free(item))
+            return
         if item["type"] in sources.CAPTURE_TYPES:
             portal = self.portals.get(sid)
             if portal is not None and portal.ready:
@@ -283,8 +287,11 @@ class Engine(QObject):
         except PipelineError as exc:
             self.sourceFailed.emit(sid, str(exc))
 
+    def _add_when_free(self, item):
+        if self.find_item(item["id"]) is item and item["id"] not in self.slots:
+            self.add_source(item)
+
     def remove_source(self, sid):
-        self._detach(sid)
         self.sizes.pop(sid, None)
         portal = self.portals.pop(sid, None)
         if portal is not None:
@@ -294,6 +301,7 @@ class Engine(QObject):
             self.portal_busy.close()
             self.portal_busy = None
             self._next_portal()
+        self._detach(sid)
 
     def rebuild_source(self, item):
         self.remove_source(item["id"])
@@ -394,25 +402,32 @@ class Engine(QObject):
         slot = self.slots.pop(sid, None)
         if slot is None:
             return
+        closing = self.closing.setdefault(sid, {"pending": 0, "waiters": []})
+        closing["pending"] += 1
         if slot.feed is not None:
             slot.feed.stop()
         bin_, pad = slot.bin, slot.pad
         pipeline = self.pipeline
         comp = self.comp
         ghost = bin_.get_static_pad("src")
-        done = [False]
+        finished = [False]
 
         def finish():
-            if done[0]:
+            if finished[0]:
                 return False
-            done[0] = True
+            finished[0] = True
             if ghost.is_linked():
                 ghost.unlink(pad)
             if comp is not None and pad.get_parent() is comp:
                 comp.release_request_pad(pad)
             if pipeline is not None and bin_.get_parent() is pipeline:
                 pipeline.remove(bin_)
-            bin_.call_async(lambda element: element.set_state(Gst.State.NULL))
+
+            def shutdown(element):
+                element.set_state(Gst.State.NULL)
+                GLib.idle_add(self._closed, sid, closing)
+
+            bin_.call_async(shutdown)
             return False
 
         def on_idle(probe_pad, _info):
@@ -423,6 +438,16 @@ class Engine(QObject):
 
         ghost.add_probe(Gst.PadProbeType.IDLE, on_idle)
         GLib.timeout_add(1000, finish)
+
+    def _closed(self, sid, closing):
+        closing["pending"] -= 1
+        if closing["pending"] > 0:
+            return False
+        if self.closing.get(sid) is closing:
+            del self.closing[sid]
+        for waiter in closing["waiters"]:
+            waiter()
+        return False
 
     def _watch_caps(self, sid, pad):
         def probe(_pad, info):

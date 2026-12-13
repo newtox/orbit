@@ -1,3 +1,5 @@
+import copy
+
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
@@ -84,6 +86,10 @@ def _buttons(dialog, layout):
     layout.addStrut(dialog.minimumWidth())
     layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
     dialog.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
+
+
+def _without_controls(settings):
+    return {key: value for key, value in settings.items() if key != "controls"}
 
 
 def _spin(low, high, value, suffix=""):
@@ -260,6 +266,7 @@ class SourceDialog(QDialog):
         self.item["name"] = self.name.text().strip() or self.item["name"]
         kind = self.item["type"]
         settings = self.settings
+        before = copy.deepcopy(settings)
         if kind in ("screen", "window"):
             changed = self.reselect.isChecked() or settings.get("cursor", True) != self.cursor.isChecked()
             settings["cursor"] = self.cursor.isChecked()
@@ -295,7 +302,7 @@ class SourceDialog(QDialog):
             settings["outline"] = self.outline.isChecked()
             settings["color"] = self.color.value
             settings["width"], settings["height"] = measure_text(settings)
-        return True
+        return _without_controls(settings) != _without_controls(before)
 
 
 class AudioChannelDialog(QDialog):
