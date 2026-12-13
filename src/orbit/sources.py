@@ -1,9 +1,12 @@
+import itertools
+
 from . import filters
 from .audio import capture_device, gain_to_volume
 from .gst import Gst, PipelineError, capsfilter, device_path, find_device, link_many, make, set_prop
 from .i18n import tr
 
 TEXT_PADDING = 12
+_BIN_IDS = itertools.count(1)
 TYPES = ["screen", "window", "browser", "webcam", "image", "color", "text"]
 CAPTURE_TYPES = ("screen", "window")
 
@@ -62,7 +65,7 @@ def _tail():
 
 
 def _bin(sid, elements, output):
-    bin_ = Gst.Bin.new(f"src-{sid}")
+    bin_ = Gst.Bin.new(f"src-{sid}-{next(_BIN_IDS)}")
     for element in elements:
         bin_.add(element)
     bin_.add_pad(Gst.GhostPad.new("src", output.get_static_pad("src")))

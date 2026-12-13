@@ -406,11 +406,13 @@ class Engine(QObject):
             if done[0]:
                 return False
             done[0] = True
-            bin_.set_state(Gst.State.NULL)
-            if pipeline is not None and bin_.get_parent() is pipeline:
-                pipeline.remove(bin_)
+            if ghost.is_linked():
+                ghost.unlink(pad)
             if comp is not None and pad.get_parent() is comp:
                 comp.release_request_pad(pad)
+            if pipeline is not None and bin_.get_parent() is pipeline:
+                pipeline.remove(bin_)
+            bin_.call_async(lambda element: element.set_state(Gst.State.NULL))
             return False
 
         def on_idle(probe_pad, _info):
@@ -543,7 +545,11 @@ class Engine(QObject):
             name = obj.get_name() or ""
             if isinstance(obj, Gst.Bin):
                 if name.startswith("src-"):
-                    return "source", name[4:]
+                    sid = name[4:].rsplit("-", 1)[0]
+                    slot = self.slots.get(sid)
+                    if slot is None or slot.bin is not obj:
+                        return "stale", sid
+                    return "source", sid
                 if name.startswith("audio-"):
                     return "audio", name[6:]
             obj = obj.get_parent()
@@ -581,7 +587,9 @@ class Engine(QObject):
             if kind == "source":
                 if self._first_report(owner):
                     self.sourceFailed.emit(owner, err.message)
-                GLib.idle_add(self._drop_failed, owner)
+                GLib.idle_add(self._drop_failed, owner, self.slots[owner].bin)
+            elif kind == "stale":
+                return
             elif kind == "audio":
                 if self._first_report(owner):
                     self.audioFailed.emit(owner, err.message)
@@ -607,7 +615,10 @@ class Engine(QObject):
         self.rendererFallback.emit(message)
         return False
 
-    def _drop_failed(self, sid):
+    def _drop_failed(self, sid, bin_=None):
+        slot = self.slots.get(sid)
+        if bin_ is not None and (slot is None or slot.bin is not bin_):
+            return False
         self._detach(sid)
         portal = self.portals.pop(sid, None)
         if portal is not None:
