@@ -15,6 +15,9 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **No permission prompt on every start under KDE**: screen and window capture remember your choice (see [below](#screen-capture-without-prompts))
 - **Live preview** that renders at the actual size of the preview area (sharp on HiDPI). Drag sources with the mouse, resize at the corners (Shift = free aspect ratio), snap to edges and center (Ctrl = off), arrow keys for fine tuning, right-click menu for fit/stretch/center/order
 - **Show/hide and lock** every source straight from the source list
+- **Shared sources** like in OBS: *Add existing* puts the same source into several scenes, each with its own position, size and rotation. A camera or screen capture is opened only once, no matter how many scenes use it
+- **Copy and paste** sources between scenes (`Ctrl+C`, `Ctrl+V` as reference, `Ctrl+Shift+V` as independent copy), **duplicate scenes**, reorder scenes and sources by drag and drop
+- **Edit transform** (`Ctrl+E`): exact position and size, rotation in 90° steps and mirroring per scene
 - **Camera settings** for video capture devices: zoom, pan, tilt, focus, exposure, white balance and everything else the camera offers, applied live and restored on every start
 - **Filters** per source with live preview: chroma key, crop, color correction (brightness, contrast, saturation, hue, gamma, opacity), mask (rounded corners, circle or PNG image) and mirror/rotate
 - **GPU renderer**: all sources are mixed on the graphics card with OpenGL. Orbit falls back to the CPU automatically if OpenGL is not available
@@ -125,6 +128,12 @@ The AppImage checks GitHub for a new release a few seconds after it starts. If t
 - **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output (e.g. with TuxMeeter), add an *Audio output capture* for that output to get a separate fader.
 - **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel.
 - **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`).
+
+### Keyboard shortcuts
+
+In the source list and the preview: `F2` rename, `Del` remove from the scene, `Ctrl+C` copy, `Ctrl+V` paste as reference, `Ctrl+Shift+V` paste as copy, `Ctrl+E` edit transform, arrow keys move (with `Shift` in steps of 10). In the scene list: `F2` rename, `Del` remove.
+
+Renaming a source, its properties and its filters apply in every scene that uses it. Position, size, rotation, visibility and lock belong to the scene.
 
 ## Configuration
 

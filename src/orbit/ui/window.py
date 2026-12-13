@@ -20,6 +20,7 @@ from .icons import TYPE_ICONS, icon
 from .mixer import MixerPanel, channel_title
 from .preview import Preview
 from .style import COLORS, apply_theme
+from .transform_dialog import TransformDialog
 from .update import Updater
 from .widgets import card, tool
 
@@ -39,15 +40,17 @@ class SourceRow(QtWidgets.QWidget):
     visibilityToggled = QtCore.Signal(str, bool)
     lockToggled = QtCore.Signal(str, bool)
 
-    def __init__(self, item):
+    def __init__(self, item, source, scenes=1):
         super().__init__()
         self.item = item
+        self.source = source
+        self.scenes = scenes
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(6, 2, 4, 2)
         layout.setSpacing(8)
         self.type_icon = QtWidgets.QLabel()
         layout.addWidget(self.type_icon)
-        self.name = QtWidgets.QLabel(item["name"])
+        self.name = QtWidgets.QLabel(source["name"])
         self.name.setMinimumWidth(20)
         self.name.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         layout.addWidget(self.name, 1)
@@ -67,13 +70,16 @@ class SourceRow(QtWidgets.QWidget):
 
     def _elide(self):
         width = max(20, self.name.width())
-        self.name.setText(self.name.fontMetrics().elidedText(self.item["name"], QtCore.Qt.TextElideMode.ElideRight,
-                                                             width))
+        self.name.setText(self.name.fontMetrics().elidedText(self.source["name"],
+                                                             QtCore.Qt.TextElideMode.ElideRight, width))
 
     def refresh(self):
         self._elide()
-        self.name.setToolTip(f"{self.item['name']} · {type_label(self.item['type'])}")
-        self.type_icon.setPixmap(icon(TYPE_ICONS.get(self.item["type"], "image"), COLORS["muted"]).pixmap(16, 16))
+        tooltip = f"{self.source['name']} · {type_label(self.source['type'])}"
+        if self.scenes > 1:
+            tooltip += "\n" + tr("Used in {n} scenes", n=self.scenes)
+        self.name.setToolTip(tooltip)
+        self.type_icon.setPixmap(icon(TYPE_ICONS.get(self.source["type"], "image"), COLORS["muted"]).pixmap(16, 16))
         self.eye.setIcon(icon("eye" if self.eye.isChecked() else "eye_off",
                               None if self.eye.isChecked() else COLORS["muted"]))
         self.lock.setIcon(icon("lock" if self.lock.isChecked() else "unlock",
@@ -99,6 +105,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.outputs = {"record": None, "stream": None}
         self.updating = False
         self.restart_command = None
+        self.clipboard = None
         self.updater = Updater(self)
         self.cpu = CpuMeter()
         self.last_frames = (time.monotonic(), 0)
@@ -121,6 +128,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._arrange_docks()
         self.default_state = self.saveState()
         self._build_menu()
+        self._source_shortcuts()
         self._build_statusbar()
         self._restore_window()
 
@@ -161,7 +169,13 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.cfg["scenes"][self.cfg["current_scene"]]
 
     def scene_items(self):
-        return self.scene()["sources"]
+        return self.scene()["items"]
+
+    def source_of(self, item):
+        return self.engine.find_source(item["source"]) if item is not None else None
+
+    def _scene_count(self, source_id):
+        return sum(1 for scene in self.cfg["scenes"] if any(i["source"] == source_id for i in scene["items"]))
 
     def schedule_save(self):
         self.save_timer.start()
@@ -197,7 +211,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar_layout.addWidget(self.context_icon)
         bar_layout.addWidget(self.context_label, 1)
         self.context_reload = QtWidgets.QPushButton(tr("Reload"))
-        self.context_reload.clicked.connect(lambda: self.engine.reload_browser(self._current_source()))
+        self.context_reload.clicked.connect(self._reload_current)
         self.context_filters = QtWidgets.QPushButton(tr("Filters"))
         self.context_filters.setProperty("icon_name", "filter")
         self.context_filters.setIcon(icon("filter"))
@@ -209,6 +223,11 @@ class MainWindow(QtWidgets.QMainWindow):
         bar_layout.addWidget(self.context_properties)
         layout.addWidget(bar)
         self.setCentralWidget(central)
+
+    def _reload_current(self):
+        source = self.source_of(self._find(self._current_source()))
+        if source is not None:
+            self.engine.reload_browser(source["id"])
 
     def _dock(self, key, title, widget):
         dock = QtWidgets.QDockWidget(title, self)
@@ -248,10 +267,13 @@ class MainWindow(QtWidgets.QMainWindow):
         buttons = [
             tool("plus", tr("Add scene"), self._add_scene),
             tool("minus", tr("Remove scene"), self._remove_scene),
+            tool("copy", tr("Duplicate scene"), self._duplicate_scene),
             tool("up", tr("Move up"), lambda: self._move_scene(-1)),
             tool("down", tr("Move down"), lambda: self._move_scene(1)),
         ]
         self._dock("scenes", tr("Scenes"), self._list_panel(self.scene_list, buttons))
+        self._shortcut(self.scene_list, QtGui.QKeySequence(QtCore.Qt.Key.Key_F2), self._rename_scene_now)
+        self._shortcut(self.scene_list, QtGui.QKeySequence.StandardKey.Delete, self._remove_scene)
 
     def _build_sources(self):
         self.source_list = QtWidgets.QListWidget()
@@ -278,6 +300,23 @@ class MainWindow(QtWidgets.QMainWindow):
         ]
         self._dock("sources", tr("Sources"), self._list_panel(self.source_list, buttons))
 
+    def _source_shortcuts(self):
+        for widget in (self.source_list, self.preview):
+            self._shortcut(widget, QtGui.QKeySequence(QtCore.Qt.Key.Key_F2), lambda: self._rename_source())
+            self._shortcut(widget, QtGui.QKeySequence.StandardKey.Delete, lambda: self._remove_source())
+            self._shortcut(widget, QtGui.QKeySequence.StandardKey.Copy, lambda: self._copy_source())
+            self._shortcut(widget, QtGui.QKeySequence.StandardKey.Paste, lambda: self._paste_source(False))
+            self._shortcut(widget, QtGui.QKeySequence("Ctrl+Shift+V"), lambda: self._paste_source(True))
+            self._shortcut(widget, QtGui.QKeySequence("Ctrl+E"), lambda: self._transform(self._current_source()))
+
+    def _shortcut(self, widget, sequence, callback):
+        action = QtGui.QAction(widget)
+        action.setShortcut(sequence)
+        action.setShortcutContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        action.triggered.connect(callback)
+        widget.addAction(action)
+        return action
+
     def _fill_add_menu(self):
         self.add_menu.clear()
         for kind in TYPES:
@@ -286,6 +325,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if kind == "browser" and not browser.available():
                 action.setEnabled(False)
                 action.setToolTip(tr("Browser sources need QtWebEngine (python3-pyside6 with WebEngine)."))
+        self.add_menu.addSeparator()
+        self.existing_menu = self.add_menu.addMenu(tr("Add existing"))
+        self.existing_menu.aboutToShow.connect(self._fill_existing_menu)
 
     def _build_mixer(self):
         self.mixer = MixerPanel()
@@ -446,16 +488,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.updating = True
         current = select or self._current_source()
         self.source_list.clear()
-        for source in self.scene_items():
+        for scene_item in self.scene_items():
+            source = self.source_of(scene_item)
+            if source is None:
+                continue
             item = QtWidgets.QListWidgetItem()
-            item.setData(ID_ROLE, source["id"])
-            row = SourceRow(source)
+            item.setData(ID_ROLE, scene_item["id"])
+            row = SourceRow(scene_item, source, self._scene_count(source["id"]))
             row.visibilityToggled.connect(self._set_visible)
             row.lockToggled.connect(self._set_locked)
             item.setSizeHint(QtCore.QSize(10, 34))
             self.source_list.addItem(item)
             self.source_list.setItemWidget(item, row)
-            if source["id"] == current:
+            if scene_item["id"] == current:
                 self.source_list.setCurrentItem(item)
         self.updating = False
         self.preview.select(self._current_source())
@@ -480,7 +525,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return None
 
     def _update_context(self):
-        source = self._find(self._current_source())
+        source = self.source_of(self._find(self._current_source()))
         if source is None:
             self.context_icon.clear()
             self.context_label.setText(tr("No source selected"))
@@ -545,7 +590,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not ok:
             return
         self.cfg["scenes"].append({"name": name.strip() or tr("Scene {n}", n=len(self.cfg["scenes"]) + 1),
-                                   "sources": []})
+                                   "items": []})
         self.updating = True
         self.refresh_scenes()
         self.updating = False
@@ -561,13 +606,40 @@ class MainWindow(QtWidgets.QMainWindow):
                                                 tr("Remove “{name}” with all its sources?", name=scene["name"]))
         if answer != QtWidgets.QMessageBox.StandardButton.Yes:
             return
-        for source in scene["sources"]:
-            self.engine.remove_source(source["id"])
         del self.cfg["scenes"][index]
         self.cfg["current_scene"] = max(0, index - 1)
+        self._drop_unused({item["source"] for item in scene["items"]})
         self.engine.apply_layout()
         self.refresh_scenes()
         self.schedule_save()
+
+    def _drop_unused(self, source_ids):
+        for source_id in source_ids:
+            if not self.engine.items_of(source_id):
+                self.cfg["sources"] = [s for s in self.cfg["sources"] if s["id"] != source_id]
+            self.engine.sync_source(source_id)
+
+    def _duplicate_scene(self):
+        scene = self.scene()
+        items = []
+        for item in scene["items"]:
+            copied = copy.deepcopy(item)
+            copied["id"] = config.new_id()
+            items.append(copied)
+        index = self.cfg["current_scene"] + 1
+        self.cfg["scenes"].insert(index, {"name": tr("{name} (copy)", name=scene["name"]), "items": items})
+        for source_id in {item["source"] for item in items}:
+            self.engine.sync_source(source_id)
+        self.updating = True
+        self.refresh_scenes()
+        self.updating = False
+        self.scene_list.setCurrentRow(index)
+        self.schedule_save()
+
+    def _rename_scene_now(self):
+        item = self.scene_list.currentItem()
+        if item is not None:
+            self.scene_list.editItem(item)
 
     def _move_scene(self, delta):
         scenes = self.cfg["scenes"]
@@ -585,36 +657,92 @@ class MainWindow(QtWidgets.QMainWindow):
         if not ok:
             return
         width, height = self.canvas_size()
-        item = {
+        source = {
             "id": config.new_id(),
             "type": kind,
             "name": name.strip() or type_label(kind),
             "settings": default_settings(kind, width, height),
-            **copy.deepcopy(config.ITEM_DEFAULTS),
+            "filters": [],
         }
         if kind == "text":
-            item["settings"]["width"], item["settings"]["height"] = measure_text(item["settings"])
+            source["settings"]["width"], source["settings"]["height"] = measure_text(source["settings"])
         if kind not in CAPTURE_TYPES:
-            dialog = SourceDialog(item, (width, height), self)
+            dialog = SourceDialog(source, (width, height), self)
             if not dialog.exec():
                 return
             dialog.apply()
-        self.scene_items().insert(0, item)
-        self.engine.add_source(item)
-        self.engine.apply_layout()
-        self.refresh_sources(select=item["id"])
-        self.schedule_save()
+        self.cfg["sources"].append(source)
+        self._place(source)
         if kind in CAPTURE_TYPES:
             self.statusBar().showMessage(
                 tr("Pick the source in the sharing dialog and allow restoring it – Orbit will not ask again."), 15000)
 
-    def _remove_source(self, sid=None):
-        sid = sid or self._current_source()
-        source = self._find(sid)
+    def _place(self, source, template=None):
+        item = {"id": config.new_id(), "source": source["id"], **copy.deepcopy(config.ITEM_DEFAULTS)}
+        if template is None:
+            template = next(iter(self.engine.items_of(source["id"])), None)
+        if template is not None:
+            item.update({key: template[key] for key in ("x", "y", "w", "h", "rotation", "flip")})
+        elif source["id"] in self.engine.sizes:
+            self._size_from(item, *self.engine.sizes[source["id"]])
+        self.scene_items().insert(0, item)
+        self.engine.sync_source(source["id"])
+        self.refresh_sources(select=item["id"])
+        self.schedule_save()
+        return item
+
+    def _add_existing(self, source_id):
+        source = self.engine.find_source(source_id)
+        if source is not None:
+            self._place(source)
+
+    def _fill_existing_menu(self):
+        self.existing_menu.clear()
+        for source in sorted(self.cfg["sources"], key=lambda s: s["name"].lower()):
+            self.existing_menu.addAction(icon(TYPE_ICONS.get(source["type"], "image")), source["name"],
+                                         lambda sid=source["id"]: self._add_existing(sid))
+        if not self.cfg["sources"]:
+            self.existing_menu.addAction(tr("No sources yet")).setEnabled(False)
+
+    def _copy_source(self, sid=None):
+        item = self._find(sid or self._current_source())
+        if item is not None:
+            self.clipboard = copy.deepcopy(item)
+            self.statusBar().showMessage(tr("Source copied"), 3000)
+
+    def _paste_source(self, duplicate=False):
+        if self.clipboard is None:
+            return
+        source = self.engine.find_source(self.clipboard["source"])
         if source is None:
             return
-        self.scene_items().remove(source)
-        self.engine.remove_source(sid)
+        if duplicate:
+            source = copy.deepcopy(source)
+            source["id"] = config.new_id()
+            source["name"] = tr("{name} (copy)", name=source["name"])
+            source["settings"].pop("restore_token", None)
+            for flt in source.get("filters", []):
+                flt["id"] = config.new_id()
+            self.cfg["sources"].append(source)
+        self._place(source, self.clipboard)
+
+    def _rename_source(self, sid=None):
+        source = self.source_of(self._find(sid or self._current_source()))
+        if source is None:
+            return
+        name, ok = QtWidgets.QInputDialog.getText(self, tr("Rename"), tr("Name:"), text=source["name"])
+        if ok and name.strip():
+            source["name"] = name.strip()
+            self.refresh_sources()
+            self.schedule_save()
+
+    def _remove_source(self, sid=None):
+        sid = sid or self._current_source()
+        item = self._find(sid)
+        if item is None:
+            return
+        self.scene_items().remove(item)
+        self._drop_unused({item["source"]})
         self.engine.apply_layout()
         self.refresh_sources()
         self.schedule_save()
@@ -655,7 +783,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _properties(self, sid):
-        source = self._find(sid)
+        source = self.source_of(self._find(sid))
         if source is None:
             return
         backup = copy.deepcopy(source)
@@ -665,19 +793,46 @@ class MainWindow(QtWidgets.QMainWindow):
             source.update(backup)
             return
         if dialog.apply():
-            if source["type"] in ("image", "webcam"):
-                source["refit"] = True
-            if source["type"] in ("text", "color") or (
-                    source["type"] == "browser"
-                    and (source["settings"]["width"], source["settings"]["height"])
-                    != (backup["settings"]["width"], backup["settings"]["height"])):
-                source["w"] = source["h"] = 0
+            natural = self.engine.sizes.get(source["id"])
+            for item in self.engine.items_of(source["id"]):
+                if source["type"] in ("image", "webcam") or natural is None:
+                    item["refit"] = True
+                else:
+                    item["refit"] = list(natural)
             self.engine.rebuild_source(source)
         self.refresh_sources(select=sid)
         self.schedule_save()
 
+    def _transform(self, sid):
+        item = self._find(sid)
+        source = self.source_of(item)
+        if source is None:
+            return
+        dialog = TransformDialog(item, source["name"], self.canvas_size(), self)
+        dialog.changed.connect(self._on_transformed)
+        dialog.exec()
+        self.engine.apply_layout()
+        self.preview.update()
+        self.schedule_save()
+
+    def _rotate(self, item, degrees):
+        centre_x, centre_y = item["x"] + item["w"] / 2, item["y"] + item["h"] / 2
+        if degrees % 180:
+            item["w"], item["h"] = item["h"], item["w"]
+        item["x"] = int(round(centre_x - item["w"] / 2))
+        item["y"] = int(round(centre_y - item["h"] / 2))
+        item["rotation"] = (int(item.get("rotation", 0)) + degrees) % 360
+        self.engine.apply_layout()
+        self.preview.update()
+        self.schedule_save()
+
+    def _mirror(self, item):
+        item["flip"] = not item.get("flip")
+        self.engine.apply_layout()
+        self.schedule_save()
+
     def _filters(self, sid):
-        source = self._find(sid)
+        source = self.source_of(self._find(sid))
         if source is None:
             return
         dialog = FiltersDialog(source, self.engine, self)
@@ -716,13 +871,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.updating = False
         self._update_context()
 
-    def _on_transformed(self, _sid):
+    def _on_transformed(self, *_args):
         self.engine.apply_layout()
+        self.preview.update()
         self.schedule_save()
+
+    def _natural(self, item):
+        natural = self.engine.sizes.get(item["source"])
+        if natural is None:
+            return item["w"], item["h"]
+        if int(item.get("rotation", 0)) % 180:
+            return natural[1], natural[0]
+        return natural
 
     def _fit(self, source, mode):
         width, height = self.canvas_size()
-        natural = self.engine.sizes.get(source["id"]) or (source["w"], source["h"])
+        natural = self._natural(source)
         if not natural[0] or not natural[1]:
             return
         if mode == "stretch":
@@ -741,49 +905,77 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _context_menu(self, sid, position):
         menu = QtWidgets.QMenu(self)
-        source = self._find(sid)
+        item = self._find(sid)
+        source = self.source_of(item)
         if source is not None:
             transform = menu.addMenu(tr("Transform"))
-            transform.setEnabled(not source.get("locked"))
-            transform.addAction(tr("Fit to screen"), lambda: self._fit(source, "fit"))
-            transform.addAction(tr("Stretch to screen"), lambda: self._fit(source, "stretch"))
-            transform.addAction(tr("Center"), lambda: self._fit(source, "center"))
-            transform.addAction(tr("Reset size"), lambda: self._fit(source, "reset"))
+            transform.setEnabled(not item.get("locked"))
+            transform.addAction(tr("Edit transform …"), lambda: self._transform(sid))
+            transform.addSeparator()
+            transform.addAction(tr("Fit to screen"), lambda: self._fit(item, "fit"))
+            transform.addAction(tr("Stretch to screen"), lambda: self._fit(item, "stretch"))
+            transform.addAction(tr("Center"), lambda: self._fit(item, "center"))
+            transform.addAction(tr("Reset size"), lambda: self._fit(item, "reset"))
+            transform.addSeparator()
+            transform.addAction(tr("Rotate 90° right"), lambda: self._rotate(item, 90))
+            transform.addAction(tr("Rotate 90° left"), lambda: self._rotate(item, 270))
+            transform.addAction(tr("Rotate 180°"), lambda: self._rotate(item, 180))
+            transform.addAction(tr("Mirror horizontally"), lambda: self._mirror(item))
             order = menu.addMenu(tr("Order"))
             order.addAction(tr("Move to top"), lambda: self._move_to(sid, 0))
             order.addAction(tr("Move to bottom"), lambda: self._move_to(sid, len(self.scene_items()) - 1))
             if source["type"] == "browser":
-                menu.addAction(icon("refresh"), tr("Reload"), lambda: self.engine.reload_browser(sid))
+                menu.addAction(icon("refresh"), tr("Reload"), lambda: self.engine.reload_browser(source["id"]))
             menu.addSeparator()
+            menu.addAction(tr("Rename …"), lambda: self._rename_source(sid))
+            menu.addAction(tr("Copy"), lambda: self._copy_source(sid))
             menu.addAction(icon("filter"), tr("Filters …"), lambda: self._filters(sid))
             menu.addAction(icon("gear"), tr("Properties …"), lambda: self._properties(sid))
             menu.addAction(icon("trash"), tr("Remove"), lambda: self._remove_source(sid))
             menu.addSeparator()
+        paste = menu.addAction(tr("Paste (reference)"), lambda: self._paste_source(False))
+        paste_copy = menu.addAction(tr("Paste (duplicate)"), lambda: self._paste_source(True))
+        for action in (paste, paste_copy):
+            action.setEnabled(self.clipboard is not None and self.engine.find_source(
+                self.clipboard["source"]) is not None)
         menu.addMenu(self.add_menu).setText(tr("Add source"))
         menu.exec(position)
 
-    def _on_source_size(self, sid, width, height):
-        source = self.engine.find_item(sid)
-        if source is None:
-            return
-        refit = source.pop("refit", False)
-        if source["w"] > 0 and source["h"] > 0:
-            if refit and width > 0:
-                source["h"] = int(round(source["w"] * height / width))
-                self.engine.apply_layout()
-                self.preview.update()
-                self.schedule_save()
-            return
+    def _size_from(self, item, width, height):
+        if int(item.get("rotation", 0)) % 180:
+            width, height = height, width
         canvas_w, canvas_h = self.canvas_size()
         scale = min(1.0, canvas_w / width, canvas_h / height)
-        source["w"] = int(round(width * scale))
-        source["h"] = int(round(height * scale))
-        self.engine.apply_layout()
-        self.preview.update()
-        self.schedule_save()
+        item["w"] = int(round(width * scale))
+        item["h"] = int(round(height * scale))
+
+    def _on_source_size(self, sid, width, height):
+        if width <= 0 or height <= 0:
+            return
+        changed = False
+        for item in self.engine.items_of(sid):
+            refit = item.pop("refit", None)
+            rotated = int(item.get("rotation", 0)) % 180
+            natural_w, natural_h = (height, width) if rotated else (width, height)
+            if item["w"] <= 0 or item["h"] <= 0:
+                self._size_from(item, width, height)
+            elif isinstance(refit, list) and refit[0] > 0:
+                old_w = refit[1] if rotated else refit[0]
+                scale = item["w"] / old_w
+                item["w"] = int(round(natural_w * scale))
+                item["h"] = int(round(natural_h * scale))
+            elif refit:
+                item["h"] = int(round(item["w"] * natural_h / natural_w))
+            else:
+                continue
+            changed = True
+        if changed:
+            self.engine.apply_layout()
+            self.preview.update()
+            self.schedule_save()
 
     def _on_source_failed(self, sid, message):
-        source = self.engine.find_item(sid)
+        source = self.engine.find_source(sid)
         name = source["name"] if source else sid
         self.statusBar().showMessage(tr("Source “{name}”: {error}", name=name, error=message), 15000)
 

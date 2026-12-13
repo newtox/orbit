@@ -2,7 +2,7 @@ import itertools
 
 from . import filters, v4l2
 from .audio import capture_device, gain_to_volume
-from .gst import Gst, PipelineError, capsfilter, device_path, find_device, link_many, make, set_prop
+from .gst import Gst, PipelineError, capsfilter, device_path, find_device, has, link_many, make, set_prop
 from .i18n import tr
 
 TEXT_PADDING = 12
@@ -213,6 +213,41 @@ def attach_filters(bin_, item, states):
     _append(bin_, chain + [make("videoconvert", n_threads=0), _queue()])
     for flt in active:
         filters.apply(bin_, flt, states)
+
+
+def finish_with_tee(bin_):
+    ghost = bin_.get_static_pad("src")
+    last = ghost.get_target().get_parent_element()
+    ghost.set_target(None)
+    bin_.remove_pad(ghost)
+    tee = make("tee", allow_not_linked=True)
+    bin_.add(tee)
+    link_many(last, tee)
+    return tee
+
+
+def flip_element(gpu):
+    for factory in (("glvideoflip",) if gpu else ("videoflip",)):
+        if has(factory):
+            return make(factory), True
+    return make("identity"), False
+
+
+DIRECTIONS = {
+    (0, False): "identity",
+    (0, True): "horiz",
+    (90, False): "90r",
+    (90, True): "ul-lr",
+    (180, False): "180",
+    (180, True): "vert",
+    (270, False): "90l",
+    (270, True): "ur-ll",
+}
+
+
+def direction(item):
+    rotation = int(item.get("rotation", 0)) % 360
+    return DIRECTIONS.get((rotation - rotation % 90, bool(item.get("flip"))), "identity")
 
 
 def attach_gpu(bin_):

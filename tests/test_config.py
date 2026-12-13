@@ -19,12 +19,39 @@ def test_migrate_old_audio_layout():
 
 
 def test_normalize_fills_item_defaults():
-    cfg = config.merge(config.DEFAULTS, {"scenes": [{"name": "A", "sources": [{"id": "x", "type": "text"}]}],
+    cfg = config.merge(config.DEFAULTS, {"sources": [{"id": "x", "type": "text"}],
+                                         "scenes": [{"name": "A", "items": [{"id": "i", "source": "x"}]}],
                                          "current_scene": 7})
     config.normalize(cfg)
-    item = cfg["scenes"][0]["sources"][0]
-    assert item["locked"] is False and item["visible"] is True and item["settings"] == {}
+    item = cfg["scenes"][0]["items"][0]
+    assert item["locked"] is False and item["visible"] is True and item["rotation"] == 0
+    assert cfg["sources"][0]["settings"] == {} and cfg["sources"][0]["filters"] == []
     assert cfg["current_scene"] == 0
+
+
+def test_old_scenes_become_shared_sources():
+    data = config.migrate({"scenes": [
+        {"name": "A", "sources": [{"id": "cam", "type": "webcam", "name": "Cam", "settings": {"device": "Kiyo"},
+                                   "filters": [{"id": "f", "type": "crop"}], "x": 5, "w": 640, "locked": True}]},
+        {"name": "B", "sources": [{"id": "txt", "type": "text", "name": "Hi"}]},
+    ]})
+    cfg = config.normalize(config.merge(config.DEFAULTS, data))
+    assert [s["id"] for s in cfg["sources"]] == ["cam", "txt"]
+    assert cfg["sources"][0]["settings"] == {"device": "Kiyo"}
+    assert cfg["sources"][0]["filters"][0]["type"] == "crop"
+    item = cfg["scenes"][0]["items"][0]
+    assert item["source"] == "cam" and item["x"] == 5 and item["w"] == 640 and item["locked"] is True
+    assert "settings" not in item and "sources" not in cfg["scenes"][0]
+    assert cfg["scenes"][1]["items"][0]["source"] == "txt"
+
+
+def test_unused_sources_and_dangling_items_are_dropped():
+    cfg = config.merge(config.DEFAULTS, {"sources": [{"id": "a", "type": "text"}, {"id": "b", "type": "text"}],
+                                         "scenes": [{"name": "A", "items": [{"id": "1", "source": "a"},
+                                                                            {"id": "2", "source": "gone"}]}]})
+    config.normalize(cfg)
+    assert [s["id"] for s in cfg["sources"]] == ["a"]
+    assert [i["id"] for i in cfg["scenes"][0]["items"]] == ["1"]
 
 
 def test_save_and_load_roundtrip(tmp_path, monkeypatch):

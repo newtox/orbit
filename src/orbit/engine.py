@@ -16,12 +16,24 @@ from .portal import MONITOR, WINDOW, ScreenCastRequest
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:e[-+]?\d+)?")
 
 
-class Slot:
-    def __init__(self, bin_, pad, feed=None, states=None):
-        self.bin = bin_
+class Branch:
+    def __init__(self, queue, flip, flippable, tee_pad, ghost, pad):
+        self.queue = queue
+        self.flip = flip
+        self.flippable = flippable
+        self.tee_pad = tee_pad
+        self.ghost = ghost
         self.pad = pad
+        self.direction = "identity"
+
+
+class SourceRuntime:
+    def __init__(self, bin_, tee, feed=None, states=None):
+        self.bin = bin_
+        self.tee = tee
         self.feed = feed
         self.states = states or {}
+        self.branches = {}
 
 
 class Engine(QObject):
@@ -43,7 +55,7 @@ class Engine(QObject):
         self.amix = None
         self.preview_caps = None
         self.preview_size = (960, 540)
-        self.slots = {}
+        self.runtimes = {}
         self.closing = {}
         self.audio = {}
         self.portals = {}
@@ -82,16 +94,16 @@ class Engine(QObject):
     def _populate(self):
         for channel in self.cfg["audio"]:
             self.add_audio(channel)
-        for scene in self.cfg["scenes"]:
-            for item in scene["sources"]:
-                self.add_source(item)
+        for source in self.cfg["sources"]:
+            if self.items_of(source["id"]):
+                self.add_source(source)
         self.apply_layout()
 
     def stop(self, close_portals=False):
         self._end_transition()
-        for slot in self.slots.values():
-            if slot.feed is not None:
-                slot.feed.stop()
+        for runtime in self.runtimes.values():
+            if runtime.feed is not None:
+                runtime.feed.stop()
         if self.pipeline is not None:
             self.pipeline.get_bus().remove_signal_watch()
             self.pipeline.set_state(Gst.State.NULL)
@@ -99,7 +111,7 @@ class Engine(QObject):
         self.comp = None
         self.amix = None
         self.preview_caps = None
-        self.slots.clear()
+        self.runtimes.clear()
         self.audio.clear()
         self.portal_queue.clear()
         if close_portals:
@@ -114,12 +126,21 @@ class Engine(QObject):
         self.stop()
         self.start()
 
-    def find_item(self, sid):
+    def find_source(self, source_id):
+        for source in self.cfg["sources"]:
+            if source["id"] == source_id:
+                return source
+        return None
+
+    def find_item(self, item_id):
         for scene in self.cfg["scenes"]:
-            for item in scene["sources"]:
-                if item["id"] == sid:
+            for item in scene["items"]:
+                if item["id"] == item_id:
                     return item
         return None
+
+    def items_of(self, source_id):
+        return [item for scene in self.cfg["scenes"] for item in scene["items"] if item["source"] == source_id]
 
     def add_output(self, output):
         with self.lock:
@@ -260,103 +281,118 @@ class Engine(QObject):
                 output.push_audio(sample)
         return Gst.FlowReturn.OK
 
-    def add_source(self, item):
+    def sync_source(self, source_id):
+        source = self.find_source(source_id)
+        if source is None or not self.items_of(source_id):
+            self.remove_source(source_id)
+        elif source_id in self.runtimes:
+            self._sync_branches(source_id)
+        else:
+            self.add_source(source)
+        self.apply_layout()
+
+    def add_source(self, source):
         if self.pipeline is None:
             return
-        sid = item["id"]
-        if sid in self.closing:
-            self.closing[sid]["waiters"].append(lambda: self._add_when_free(item))
+        sid = source["id"]
+        if sid in self.runtimes:
+            self._sync_branches(sid)
             return
-        if item["type"] in sources.CAPTURE_TYPES:
+        if sid in self.closing:
+            self.closing[sid]["waiters"].append(lambda: self._add_when_free(source))
+            return
+        if source["type"] in sources.CAPTURE_TYPES:
             portal = self.portals.get(sid)
             if portal is not None and portal.ready:
-                self._attach_pipewire(item, portal)
+                self._attach_pipewire(source, portal)
                 return
             if self.portal_busy is not None and self.portal_busy.sid == sid:
                 return
             if any(queued["id"] == sid for queued in self.portal_queue):
                 return
-            self.portal_queue.append(item)
+            self.portal_queue.append(source)
             self._next_portal()
             return
-        if item["type"] == "webcam":
-            holder = self._camera_holder(item)
+        if source["type"] == "webcam":
+            holder = self._camera_holder(source)
             if holder is not None:
                 self.sourceFailed.emit(sid, tr("The camera is already used by the source “{name}”.",
                                                name=holder["name"]))
                 return
         try:
-            if item["type"] == "browser":
-                self._attach_browser(item)
+            if source["type"] == "browser":
+                self._attach_browser(source)
             else:
-                self._attach(sid, sources.build(item, self.canvas()[2]), item=item)
+                self._attach(sid, sources.build(source, self.canvas()[2]), source=source)
         except PipelineError as exc:
             self.sourceFailed.emit(sid, str(exc))
 
-    def _camera_holder(self, item):
-        device = item["settings"].get("device", "")
-        path = item["settings"].get("path", "")
-        for sid in self.slots:
-            other = self.find_item(sid)
-            if other is None or other is item or other["type"] != "webcam":
+    def _camera_holder(self, source):
+        device = source["settings"].get("device", "")
+        path = source["settings"].get("path", "")
+        for sid in self.runtimes:
+            other = self.find_source(sid)
+            if other is None or other is source or other["type"] != "webcam":
                 continue
-            same_device = device and other["settings"].get("device", "") == device
-            same_default = not device and not other["settings"].get("device", "") and path == other["settings"].get(
-                "path", "")
-            if same_device or same_default:
+            other_device = other["settings"].get("device", "")
+            if (device and other_device == device) or (
+                    not device and not other_device and path == other["settings"].get("path", "")):
                 return other
         return None
 
-    def _add_when_free(self, item):
-        if self.find_item(item["id"]) is item and item["id"] not in self.slots:
-            self.add_source(item)
+    def _add_when_free(self, source):
+        sid = source["id"]
+        if self.find_source(sid) is source and sid not in self.runtimes and self.items_of(sid):
+            self.add_source(source)
+            self.apply_layout()
 
     def remove_source(self, sid):
         self.sizes.pop(sid, None)
         portal = self.portals.pop(sid, None)
         if portal is not None:
             portal.close()
-        self.portal_queue = [item for item in self.portal_queue if item["id"] != sid]
+        self.portal_queue = [source for source in self.portal_queue if source["id"] != sid]
         if self.portal_busy is not None and self.portal_busy.sid == sid:
             self.portal_busy.close()
             self.portal_busy = None
             self._next_portal()
         self._detach(sid)
 
-    def rebuild_source(self, item):
-        self.remove_source(item["id"])
-        self.add_source(item)
+    def rebuild_source(self, source):
+        self.remove_source(source["id"])
+        if self.items_of(source["id"]):
+            self.add_source(source)
         self.apply_layout()
 
-    def update_filters(self, item):
-        slot = self.slots.get(item["id"])
-        if slot is not None:
-            for flt in filters.active(item):
-                filters.apply(slot.bin, flt, slot.states)
+    def update_filters(self, source):
+        runtime = self.runtimes.get(source["id"])
+        if runtime is not None:
+            for flt in filters.active(source):
+                filters.apply(runtime.bin, flt, runtime.states)
         self.apply_layout()
 
     def reload_browser(self, sid):
-        slot = self.slots.get(sid)
-        if slot is not None and slot.feed is not None:
-            slot.feed.reload()
+        runtime = self.runtimes.get(sid)
+        if runtime is not None and runtime.feed is not None:
+            runtime.feed.reload()
 
-    def _attach_browser(self, item):
+    def _attach_browser(self, source):
         if not browser.available():
             raise PipelineError(tr("Browser sources need QtWebEngine (python3-pyside6 with WebEngine)."))
-        settings = item["settings"]
+        settings = source["settings"]
         fps = max(1, min(int(settings.get("fps", 30)), self.canvas()[2]))
-        bin_, appsrc = sources.appsrc_bin(item["id"], int(settings["width"]), int(settings["height"]), fps)
+        bin_, appsrc = sources.appsrc_bin(source["id"], int(settings["width"]), int(settings["height"]), fps)
         feed = browser.BrowserFeed(settings, appsrc, self)
-        self._attach(item["id"], bin_, feed, item)
+        self._attach(source["id"], bin_, feed, source)
 
     def _next_portal(self):
         if self.portal_busy is not None or not self.portal_queue:
             return
-        item = self.portal_queue.pop(0)
-        settings = item["settings"]
+        source = self.portal_queue.pop(0)
+        settings = source["settings"]
         request = ScreenCastRequest(
-            item["id"],
-            WINDOW if item["type"] == "window" else MONITOR,
+            source["id"],
+            WINDOW if source["type"] == "window" else MONITOR,
             settings.get("restore_token", ""),
             settings.get("cursor", True),
             self._portal_done,
@@ -368,16 +404,16 @@ class Engine(QObject):
     def _portal_done(self, request, token):
         if self.portal_busy is request:
             self.portal_busy = None
-        item = self.find_item(request.sid)
-        if item is None:
+        source = self.find_source(request.sid)
+        if source is None:
             request.close()
         else:
             self.portals[request.sid] = request
             if token:
-                item["settings"]["restore_token"] = token
+                source["settings"]["restore_token"] = token
                 self.tokenChanged.emit(request.sid)
-            if self.pipeline is not None:
-                self._attach_pipewire(item, request)
+            if self.pipeline is not None and self.items_of(request.sid):
+                self._attach_pipewire(source, request)
                 self.apply_layout()
         self._next_portal()
 
@@ -387,77 +423,112 @@ class Engine(QObject):
         self.sourceFailed.emit(request.sid, message)
         self._next_portal()
 
-    def _attach_pipewire(self, item, portal):
+    def _attach_pipewire(self, source, portal):
         try:
-            self._attach(item["id"], sources.pipewire_bin(item["id"], os.dup(portal.fd), portal.node_id), item=item)
+            self._attach(source["id"], sources.pipewire_bin(source["id"], os.dup(portal.fd), portal.node_id),
+                         source=source)
         except PipelineError as exc:
-            self.sourceFailed.emit(item["id"], str(exc))
+            self.sourceFailed.emit(source["id"], str(exc))
 
-    def _attach(self, sid, bin_, feed=None, item=None):
-        if sid in self.slots:
+    def _attach(self, sid, bin_, feed=None, source=None):
+        if sid in self.runtimes:
             self._detach(sid)
         states = {}
-        if item is not None:
-            sources.attach_filters(bin_, item, states)
+        if source is not None:
+            sources.attach_filters(bin_, source, states)
         if self.gpu():
             sources.attach_gpu(bin_)
+        tee = sources.finish_with_tee(bin_)
+        self._watch_caps(sid, tee.get_static_pad("sink"))
         self.pipeline.add(bin_)
-        pad = request_pad(self.comp, "sink_%u")
-        pad.set_property("alpha", 0.0)
-        ghost = bin_.get_static_pad("src")
-        self._watch_caps(sid, ghost)
-        if ghost.link(pad) != Gst.PadLinkReturn.OK:
-            self.pipeline.remove(bin_)
-            self.comp.release_request_pad(pad)
-            if feed is not None:
-                feed.stop()
-            raise PipelineError(tr("The source could not be connected to the compositor"))
-        self.slots[sid] = Slot(bin_, pad, feed, states)
-        self.apply_layout()
+        self.runtimes[sid] = SourceRuntime(bin_, tee, feed, states)
         if not bin_.sync_state_with_parent():
             self._detach(sid)
             self._resume()
+            raise PipelineError(tr("The source could not be connected to the compositor"))
+        self._sync_branches(sid)
+
+    def _sync_branches(self, sid):
+        runtime = self.runtimes.get(sid)
+        if runtime is None:
+            return
+        items = self.items_of(sid)
+        wanted = {item["id"] for item in items}
+        for item_id in [item_id for item_id in runtime.branches if item_id not in wanted]:
+            self._remove_branch(runtime, item_id)
+        for item in items:
+            if item["id"] not in runtime.branches:
+                try:
+                    self._add_branch(runtime, item)
+                except PipelineError as exc:
+                    self.sourceFailed.emit(sid, str(exc))
+                    return
+        self.apply_layout()
+
+    def _add_branch(self, runtime, item):
+        bin_ = runtime.bin
+        queue = make("queue", leaky="downstream", max_size_buffers=2, max_size_bytes=0, max_size_time=0)
+        flip, flippable = sources.flip_element(self.gpu())
+        bin_.add(queue)
+        bin_.add(flip)
+        link_many(queue, flip)
+        ghost = Gst.GhostPad.new(f"out-{item['id']}", flip.get_static_pad("src"))
+        ghost.set_active(True)
+        bin_.add_pad(ghost)
+        pad = request_pad(self.comp, "sink_%u")
+        pad.set_property("alpha", 0.0)
+        if ghost.link(pad) != Gst.PadLinkReturn.OK:
+            self.comp.release_request_pad(pad)
+            bin_.remove_pad(ghost)
+            bin_.remove(flip)
+            bin_.remove(queue)
+            raise PipelineError(tr("The source could not be connected to the compositor"))
+        flip.sync_state_with_parent()
+        queue.sync_state_with_parent()
+        tee_pad = request_pad(runtime.tee, "src_%u")
+        tee_pad.link(queue.get_static_pad("sink"))
+        runtime.branches[item["id"]] = Branch(queue, flip, flippable, tee_pad, ghost, pad)
+
+    def _remove_branch(self, runtime, item_id):
+        branch = runtime.branches.pop(item_id, None)
+        if branch is None:
+            return
+        if branch.ghost.is_linked():
+            branch.ghost.unlink(branch.pad)
+        if self.comp is not None and branch.pad.get_parent() is self.comp:
+            self.comp.release_request_pad(branch.pad)
+        sink = branch.queue.get_static_pad("sink")
+        if branch.tee_pad.is_linked():
+            branch.tee_pad.unlink(sink)
+        runtime.tee.release_request_pad(branch.tee_pad)
+        for element in (branch.queue, branch.flip):
+            element.set_state(Gst.State.NULL)
+            runtime.bin.remove(element)
+        runtime.bin.remove_pad(branch.ghost)
 
     def _detach(self, sid):
-        slot = self.slots.pop(sid, None)
-        if slot is None:
+        runtime = self.runtimes.pop(sid, None)
+        if runtime is None:
             return
         closing = self.closing.setdefault(sid, {"pending": 0, "waiters": []})
         closing["pending"] += 1
-        if slot.feed is not None:
-            slot.feed.stop()
-        bin_, pad = slot.bin, slot.pad
-        pipeline = self.pipeline
-        comp = self.comp
-        ghost = bin_.get_static_pad("src")
-        finished = [False]
+        if runtime.feed is not None:
+            runtime.feed.stop()
+        for branch in runtime.branches.values():
+            if branch.ghost.is_linked():
+                branch.ghost.unlink(branch.pad)
+            if self.comp is not None and branch.pad.get_parent() is self.comp:
+                self.comp.release_request_pad(branch.pad)
+        runtime.branches.clear()
+        bin_ = runtime.bin
+        if self.pipeline is not None and bin_.get_parent() is self.pipeline:
+            self.pipeline.remove(bin_)
 
-        def finish():
-            if finished[0]:
-                return False
-            finished[0] = True
-            if ghost.is_linked():
-                ghost.unlink(pad)
-            if comp is not None and pad.get_parent() is comp:
-                comp.release_request_pad(pad)
-            if pipeline is not None and bin_.get_parent() is pipeline:
-                pipeline.remove(bin_)
+        def shutdown(element):
+            element.set_state(Gst.State.NULL)
+            GLib.idle_add(self._closed, sid, closing)
 
-            def shutdown(element):
-                element.set_state(Gst.State.NULL)
-                GLib.idle_add(self._closed, sid, closing)
-
-            bin_.call_async(shutdown)
-            return False
-
-        def on_idle(probe_pad, _info):
-            if probe_pad.is_linked():
-                probe_pad.unlink(pad)
-            GLib.idle_add(finish)
-            return Gst.PadProbeReturn.REMOVE
-
-        ghost.add_probe(Gst.PadProbeType.IDLE, on_idle)
-        GLib.timeout_add(1000, finish)
+        bin_.call_async(shutdown)
 
     def _closed(self, sid, closing):
         closing["pending"] -= 1
@@ -524,19 +595,27 @@ class Engine(QObject):
             progress = (time.monotonic() - started) / duration
             old_alpha, old_dx, new_alpha, new_dx = transitions.state(kind, progress, width)
         for index, scene in enumerate(self.cfg["scenes"]):
-            count = len(scene["sources"])
+            count = len(scene["items"])
             if index == active:
                 alpha, dx, base = new_alpha, new_dx, 2000
             elif index == old_scene:
                 alpha, dx, base = old_alpha, old_dx, 1000
             else:
                 alpha, dx, base = 0.0, 0, 1
-            for position, item in enumerate(scene["sources"]):
-                slot = self.slots.get(item["id"])
-                if slot is None:
+            for position, item in enumerate(scene["items"]):
+                runtime = self.runtimes.get(item["source"])
+                branch = runtime.branches.get(item["id"]) if runtime is not None else None
+                if branch is None:
                     continue
-                pad = slot.pad
-                shown = alpha * filters.opacity(item) if item.get("visible", True) else 0.0
+                source = self.find_source(item["source"])
+                pad = branch.pad
+                if branch.flippable:
+                    wanted = sources.direction(item)
+                    if wanted != branch.direction:
+                        set_prop(branch.flip, "video-direction", wanted)
+                        branch.direction = wanted
+                visible = item.get("visible", True) and source is not None
+                shown = alpha * filters.opacity(source) if visible else 0.0
                 pad.set_property("xpos", int(item["x"]) + dx)
                 pad.set_property("ypos", int(item["y"]))
                 pad.set_property("width", max(0, int(item["w"])))
@@ -591,8 +670,8 @@ class Engine(QObject):
             if isinstance(obj, Gst.Bin):
                 if name.startswith("src-"):
                     sid = name[4:].rsplit("-", 1)[0]
-                    slot = self.slots.get(sid)
-                    if slot is None or slot.bin is not obj:
+                    runtime = self.runtimes.get(sid)
+                    if runtime is None or runtime.bin is not obj:
                         return "stale", sid
                     return "source", sid
                 if name.startswith("audio-"):
@@ -632,7 +711,7 @@ class Engine(QObject):
             if kind == "source":
                 if self._first_report(owner):
                     self.sourceFailed.emit(owner, err.message)
-                GLib.idle_add(self._drop_failed, owner, self.slots[owner].bin)
+                GLib.idle_add(self._drop_failed, owner, self.runtimes[owner].bin)
             elif kind == "stale":
                 return
             elif kind == "audio":
@@ -661,8 +740,8 @@ class Engine(QObject):
         return False
 
     def _drop_failed(self, sid, bin_=None):
-        slot = self.slots.get(sid)
-        if bin_ is not None and (slot is None or slot.bin is not bin_):
+        runtime = self.runtimes.get(sid)
+        if bin_ is not None and (runtime is None or runtime.bin is not bin_):
             return False
         self._detach(sid)
         portal = self.portals.pop(sid, None)

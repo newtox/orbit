@@ -32,12 +32,14 @@ DEFAULTS = {
     "transition": {"kind": "fade", "duration": 300},
     "hotkeys": {"enabled": False},
     "updates": {"check": True, "skipped": ""},
-    "scenes": [{"name": "Scene 1", "sources": []}],
+    "sources": [],
+    "scenes": [{"name": "Scene 1", "items": []}],
     "current_scene": 0,
     "window": {},
 }
 
-ITEM_DEFAULTS = {"x": 0, "y": 0, "w": 0, "h": 0, "visible": True, "locked": False, "filters": []}
+ITEM_DEFAULTS = {"x": 0, "y": 0, "w": 0, "h": 0, "visible": True, "locked": False, "rotation": 0, "flip": False}
+SOURCE_DEFAULTS = {"name": "", "settings": {}, "filters": []}
 
 
 def new_id():
@@ -68,19 +70,59 @@ def migrate(data):
                 channels.append({"id": key, "kind": kind, "name": "", "device": "", "gain": gain,
                                  "muted": bool(old.get("muted", False))})
         data["audio"] = channels
+    migrate_scenes(data)
+    return data
+
+
+def migrate_scenes(data):
+    scenes = data.get("scenes")
+    if not isinstance(scenes, list):
+        return data
+    shared = data.setdefault("sources", [])
+    known = {source.get("id") for source in shared}
+    for scene in scenes:
+        if "items" in scene or "sources" not in scene:
+            continue
+        items = []
+        for old in scene.pop("sources") or []:
+            sid = old.get("id") or new_id()
+            if sid not in known:
+                known.add(sid)
+                shared.append({
+                    "id": sid,
+                    "type": old.get("type", "color"),
+                    "name": old.get("name", ""),
+                    "settings": old.get("settings", {}),
+                    "filters": old.get("filters", []),
+                })
+            item = {"id": new_id(), "source": sid}
+            item.update({key: old[key] for key in ITEM_DEFAULTS if key in old})
+            items.append(item)
+        scene["items"] = items
     return data
 
 
 def normalize(cfg):
     if not cfg["scenes"]:
         cfg["scenes"] = copy.deepcopy(DEFAULTS["scenes"])
+    for source in cfg["sources"]:
+        source.setdefault("id", new_id())
+        source.setdefault("type", "color")
+        for key, value in SOURCE_DEFAULTS.items():
+            source.setdefault(key, copy.deepcopy(value))
+    known = {source["id"] for source in cfg["sources"]}
+    used = set()
     for scene in cfg["scenes"]:
         scene.setdefault("name", "Scene")
-        scene.setdefault("sources", [])
-        for item in scene["sources"]:
+        scene.setdefault("items", [])
+        scene["items"] = [item for item in scene["items"] if item.get("source") in known]
+        for item in scene["items"]:
+            item.setdefault("id", new_id())
             for key, value in ITEM_DEFAULTS.items():
                 item.setdefault(key, value)
-            item.setdefault("settings", {})
+            item.pop("refit", None)
+            used.add(item["source"])
+    cfg["sources"] = [source for source in cfg["sources"] if source["id"] in used]
     for channel in cfg["audio"]:
         for key, value in DEFAULT_AUDIO[0].items():
             channel.setdefault(key, value)
