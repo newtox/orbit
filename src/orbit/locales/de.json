@@ -228,6 +228,7 @@
   "The AppImage can't be replaced here. Download the new version instead.": "Das AppImage kann hier nicht ersetzt werden. Lade stattdessen die neue Version herunter.",
   "The AppImage is replaced and {app} restarts.": "Das AppImage wird ersetzt und {app} startet neu.",
   "The GPU renderer mixes all sources on the graphics card and saves a lot of CPU time. Orbit switches to the CPU automatically if OpenGL is not available.": "Der GPU-Renderer mischt alle Quellen auf der Grafikkarte und spart viel CPU-Zeit. Ist OpenGL nicht verfügbar, wechselt Orbit automatisch zur CPU.",
+  "The camera is already used by the source “{name}”.": "Die Kamera wird schon von der Quelle „{name}“ verwendet.",
   "The camera settings could not be opened: {error}": "Die Kameraeinstellungen konnten nicht geöffnet werden: {error}",
   "The language will change after a restart. Restart now?": "Die Sprache ändert sich nach einem Neustart. Jetzt neu starten?",
   "The muxer could not be connected": "Der Muxer konnte nicht verbunden werden",

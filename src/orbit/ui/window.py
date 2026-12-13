@@ -238,6 +238,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_scenes(self):
         self.scene_list = QtWidgets.QListWidget()
         self.scene_list.setObjectName("scenes")
+        self.scene_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
+        self.scene_list.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
+        self.scene_dragging = False
+        self.scene_list.model().rowsAboutToBeMoved.connect(self._scenes_drag_started)
+        self.scene_list.model().rowsMoved.connect(self._scenes_dragged)
         self.scene_list.currentRowChanged.connect(self._switch_scene)
         self.scene_list.itemChanged.connect(self._rename_scene)
         buttons = [
@@ -428,8 +433,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def refresh_scenes(self):
         self.updating = True
         self.scene_list.clear()
-        for scene in self.cfg["scenes"]:
+        for index, scene in enumerate(self.cfg["scenes"]):
             item = QtWidgets.QListWidgetItem(scene["name"])
+            item.setData(ID_ROLE, index)
             item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsEditable)
             self.scene_list.addItem(item)
         self.scene_list.setCurrentRow(self.cfg["current_scene"])
@@ -492,7 +498,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.context_reload.setVisible(source["type"] == "browser")
 
     def _switch_scene(self, row):
-        if self.updating or row < 0 or row == self.cfg["current_scene"]:
+        if self.updating or self.scene_dragging or row < 0 or row == self.cfg["current_scene"]:
             return
         transition = self.cfg["transition"]
         self.engine.transition_to(row, transition["kind"], int(transition["duration"]))
@@ -503,9 +509,35 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.updating:
             return
         name = item.text().strip()
-        if name:
-            self.cfg["scenes"][self.scene_list.row(item)]["name"] = name
+        scene = self.cfg["scenes"][self.scene_list.row(item)]
+        if not name:
+            self.updating = True
+            item.setText(scene["name"])
+            self.updating = False
+            return
+        scene["name"] = name
+        self.schedule_save()
+
+    def _scenes_drag_started(self, *_args):
+        if not self.updating:
+            self.scene_dragging = True
+
+    def _scenes_dragged(self, *_args):
+        if self.updating:
+            return
+        QtCore.QTimer.singleShot(0, self._apply_scene_order)
+
+    def _apply_scene_order(self):
+        scenes = self.cfg["scenes"]
+        order = [self.scene_list.item(row).data(ID_ROLE) for row in range(self.scene_list.count())]
+        if sorted(order) == list(range(len(scenes))):
+            current = self.scene()
+            scenes[:] = [scenes[index] for index in order]
+            self.cfg["current_scene"] = next(i for i, scene in enumerate(scenes) if scene is current)
+            self.engine.apply_layout()
             self.schedule_save()
+        self.scene_dragging = False
+        self.refresh_scenes()
 
     def _add_scene(self):
         name, ok = QtWidgets.QInputDialog.getText(self, tr("Add scene"), tr("Name:"),
@@ -633,6 +665,8 @@ class MainWindow(QtWidgets.QMainWindow):
             source.update(backup)
             return
         if dialog.apply():
+            if source["type"] in ("image", "webcam"):
+                source["refit"] = True
             if source["type"] in ("text", "color") or (
                     source["type"] == "browser"
                     and (source["settings"]["width"], source["settings"]["height"])
@@ -730,7 +764,15 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_source_size(self, sid, width, height):
         source = self.engine.find_item(sid)
-        if source is None or (source["w"] > 0 and source["h"] > 0):
+        if source is None:
+            return
+        refit = source.pop("refit", False)
+        if source["w"] > 0 and source["h"] > 0:
+            if refit and width > 0:
+                source["h"] = int(round(source["w"] * height / width))
+                self.engine.apply_layout()
+                self.preview.update()
+                self.schedule_save()
             return
         canvas_w, canvas_h = self.canvas_size()
         scale = min(1.0, canvas_w / width, canvas_h / height)

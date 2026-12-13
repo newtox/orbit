@@ -279,6 +279,12 @@ class Engine(QObject):
             self.portal_queue.append(item)
             self._next_portal()
             return
+        if item["type"] == "webcam":
+            holder = self._camera_holder(item)
+            if holder is not None:
+                self.sourceFailed.emit(sid, tr("The camera is already used by the source “{name}”.",
+                                               name=holder["name"]))
+                return
         try:
             if item["type"] == "browser":
                 self._attach_browser(item)
@@ -286,6 +292,20 @@ class Engine(QObject):
                 self._attach(sid, sources.build(item, self.canvas()[2]), item=item)
         except PipelineError as exc:
             self.sourceFailed.emit(sid, str(exc))
+
+    def _camera_holder(self, item):
+        device = item["settings"].get("device", "")
+        path = item["settings"].get("path", "")
+        for sid in self.slots:
+            other = self.find_item(sid)
+            if other is None or other is item or other["type"] != "webcam":
+                continue
+            same_device = device and other["settings"].get("device", "") == device
+            same_default = not device and not other["settings"].get("device", "") and path == other["settings"].get(
+                "path", "")
+            if same_device or same_default:
+                return other
+        return None
 
     def _add_when_free(self, item):
         if self.find_item(item["id"]) is item and item["id"] not in self.slots:
