@@ -1,12 +1,26 @@
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..i18n import tr
 from .icons import icon
 from .style import COLORS
-from .widgets import Fader, Meter, tool
+from .widgets import EditableLabel, Fader, Meter, tool
 
 FADER_MIN = -600
 FADER_MAX = 60
+PALETTE = ["#8b6cff", "#22c3ff", "#2fd08a", "#ffc94a", "#ff8a3d", "#ef4b5c", "#ff5fc8", "#9c9db0"]
+
+
+def palette_label(color):
+    return {
+        "#8b6cff": tr("Violet"),
+        "#22c3ff": tr("Cyan"),
+        "#2fd08a": tr("Green"),
+        "#ffc94a": tr("Yellow"),
+        "#ff8a3d": tr("Orange"),
+        "#ef4b5c": tr("Red"),
+        "#ff5fc8": tr("Pink"),
+        "#9c9db0": tr("Grey"),
+    }.get(color, color)
 
 
 def channel_title(channel):
@@ -21,78 +35,170 @@ def channel_device(channel):
     return tr("Default output") if channel["kind"] == "output" else tr("Default microphone")
 
 
+def channel_color(channel):
+    color = channel.get("color") or ""
+    if QtGui.QColor(color).isValid() and color:
+        return color
+    return COLORS["accent2"] if channel["kind"] == "output" else COLORS["accent"]
+
+
+def swatch(color):
+    pixmap = QtGui.QPixmap(16, 16)
+    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.setPen(QtCore.Qt.PenStyle.NoPen)
+    painter.setBrush(QtGui.QColor(color))
+    painter.drawRoundedRect(QtCore.QRectF(1, 1, 14, 14), 4, 4)
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
 class MixerStrip(QtWidgets.QFrame):
     gainChanged = QtCore.Signal(str, float)
     muteChanged = QtCore.Signal(str, bool)
     propertiesRequested = QtCore.Signal(str)
     removeRequested = QtCore.Signal(str)
+    renamed = QtCore.Signal(str, str)
+    colorChanged = QtCore.Signal(str, str)
+    moveRequested = QtCore.Signal(str, int)
 
-    def __init__(self, channel):
+    def __init__(self, channel, horizontal=False, position=(0, 1)):
         super().__init__()
         self.channel = channel
+        self.horizontal = horizontal
+        self.position = position
         self.setObjectName("strip")
         self.setProperty("kind", channel["kind"])
-        self.setFixedWidth(124)
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(4)
-
-        head = QtWidgets.QHBoxLayout()
         self.kind_icon = QtWidgets.QLabel()
-        head.addWidget(self.kind_icon)
-        head.addStretch()
         self.menu_button = tool("gear", tr("Properties"))
         self.menu_button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QtWidgets.QMenu(self.menu_button)
-        menu.addAction(tr("Properties …"), lambda: self.propertiesRequested.emit(channel["id"]))
-        menu.addAction(tr("Remove"), lambda: self.removeRequested.emit(channel["id"]))
-        self.menu_button.setMenu(menu)
-        head.addWidget(self.menu_button)
-        layout.addLayout(head)
-
-        self.title = QtWidgets.QLabel()
-        self.title.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.title = EditableLabel(channel_title(channel))
         self.title.setStyleSheet("font-weight: 800;")
-        layout.addWidget(self.title)
+        self.title.setToolTip(tr("Click to rename"))
+        self.title.setCursor(QtCore.Qt.CursorShape.IBeamCursor)
+        self.title.edited.connect(lambda text: self.renamed.emit(channel["id"], text))
+        self.menu_button.setMenu(self._menu(self.menu_button))
         self.sub = QtWidgets.QLabel()
         self.sub.setObjectName("sub")
-        self.sub.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.sub)
-
-        body = QtWidgets.QHBoxLayout()
-        body.addStretch()
-        self.meter = Meter()
-        self.meter.setMinimumHeight(110)
-        body.addWidget(self.meter)
-        body.addSpacing(6)
-        self.fader = Fader(FADER_MIN, FADER_MAX, round(float(channel.get("gain", 0.0)) * 10))
-        self.fader.setMinimumHeight(110)
-        body.addWidget(self.fader)
-        body.addStretch()
-        layout.addLayout(body, 1)
-
+        self.meter = Meter(horizontal)
+        self.fader = Fader(FADER_MIN, FADER_MAX, round(float(channel.get("gain", 0.0)) * 10), horizontal=horizontal)
         self.gain_label = QtWidgets.QLabel()
         self.gain_label.setObjectName("gain")
-        self.gain_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.gain_label)
         self.mute = QtWidgets.QPushButton(tr("MUTE"))
         self.mute.setObjectName("mute")
         self.mute.setCheckable(True)
         self.mute.setChecked(bool(channel.get("muted")))
-        layout.addWidget(self.mute)
-
+        if horizontal:
+            self._build_horizontal()
+        else:
+            self._build_vertical()
         self.fader.valueChanged.connect(self._on_fader)
         self.mute.toggled.connect(lambda on: self.muteChanged.emit(channel["id"], on))
         self.refresh()
 
+    def _build_vertical(self):
+        self.setFixedWidth(124)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(4)
+        head = QtWidgets.QHBoxLayout()
+        head.addWidget(self.kind_icon)
+        head.addStretch()
+        head.addWidget(self.menu_button)
+        layout.addLayout(head)
+        for label in (self.title, self.sub):
+            label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(label)
+        body = QtWidgets.QHBoxLayout()
+        body.addStretch()
+        self.meter.setMinimumHeight(110)
+        body.addWidget(self.meter)
+        body.addSpacing(6)
+        self.fader.setMinimumHeight(110)
+        body.addWidget(self.fader)
+        body.addStretch()
+        layout.addLayout(body, 1)
+        self.gain_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.gain_label)
+        layout.addWidget(self.mute)
+
+    def _build_horizontal(self):
+        self.setMinimumHeight(64)
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(10, 6, 8, 6)
+        layout.setSpacing(10)
+        layout.addWidget(self.kind_icon)
+        names = QtWidgets.QVBoxLayout()
+        names.setSpacing(0)
+        names.addWidget(self.title)
+        names.addWidget(self.sub)
+        holder = QtWidgets.QWidget()
+        holder.setLayout(names)
+        holder.setFixedWidth(150)
+        layout.addWidget(holder)
+        bars = QtWidgets.QVBoxLayout()
+        bars.setSpacing(4)
+        bars.addWidget(self.meter)
+        bars.addWidget(self.fader)
+        layout.addLayout(bars, 1)
+        self.gain_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.gain_label.setFixedWidth(72)
+        layout.addWidget(self.gain_label)
+        self.mute.setFixedWidth(84)
+        layout.addWidget(self.mute)
+        layout.addWidget(self.menu_button)
+
+    def _menu(self, parent):
+        menu = QtWidgets.QMenu(parent)
+        cid = self.channel["id"]
+        menu.addAction(tr("Rename …"), self.title.start_edit)
+        colors = menu.addMenu(tr("Color"))
+        for color in PALETTE:
+            colors.addAction(swatch(color), palette_label(color), lambda c=color: self.colorChanged.emit(cid, c))
+        colors.addSeparator()
+        colors.addAction(tr("Custom color …"), self._pick_color)
+        colors.addAction(tr("Default color"), lambda: self.colorChanged.emit(cid, ""))
+        menu.addSeparator()
+        index, count = self.position
+        before = menu.addAction(tr("Move up") if self.horizontal else tr("Move left"),
+                                lambda: self.moveRequested.emit(cid, -1))
+        after = menu.addAction(tr("Move down") if self.horizontal else tr("Move right"),
+                               lambda: self.moveRequested.emit(cid, 1))
+        before.setEnabled(index > 0)
+        after.setEnabled(index < count - 1)
+        menu.addSeparator()
+        menu.addAction(tr("Properties …"), lambda: self.propertiesRequested.emit(cid))
+        menu.addAction(tr("Remove"), lambda: self.removeRequested.emit(cid))
+        return menu
+
+    def _pick_color(self):
+        color = QtWidgets.QColorDialog.getColor(QtGui.QColor(channel_color(self.channel)), self,
+                                                tr("Choose color"))
+        if color.isValid():
+            self.colorChanged.emit(self.channel["id"], color.name())
+
+    def mousePressEvent(self, event):
+        event.accept()
+
+    def contextMenuEvent(self, event):
+        self._menu(self).exec(event.globalPos())
+
     def refresh(self):
-        self.title.setText(self._elide(channel_title(self.channel), self.title, 108))
-        self.title.setToolTip(channel_title(self.channel))
-        self.sub.setText(self._elide(channel_device(self.channel), self.sub, 108))
+        width = 220 if self.horizontal else 108
+        title = channel_title(self.channel)
+        self.title.value = title
+        self.title.setText(self._elide(title, self.title, width))
+        self.sub.setText(self._elide(channel_device(self.channel), self.sub, width))
         self.sub.setToolTip(channel_device(self.channel))
+        color = channel_color(self.channel)
         name = "speaker" if self.channel["kind"] == "output" else "mic"
-        color = COLORS["accent2"] if self.channel["kind"] == "output" else COLORS["accent"]
         self.kind_icon.setPixmap(icon(name, color).pixmap(16, 16))
+        if self.horizontal:
+            self.setStyleSheet(f"QFrame#strip {{ border-top: 1px solid {COLORS['border']}; "
+                               f"border-left: 3px solid {color}; }}")
+        else:
+            self.setStyleSheet(f"QFrame#strip {{ border-top: 3px solid {color}; }}")
         self.menu_button.setIcon(icon("gear"))
         self._update_label(self.fader.value())
 
@@ -108,48 +214,83 @@ class MixerStrip(QtWidgets.QFrame):
         self.gainChanged.emit(self.channel["id"], value / 10)
 
 
+class MixerArea(QtWidgets.QWidget):
+    clicked = QtCore.Signal(QtCore.QPoint)
+
+    def mousePressEvent(self, event):
+        if event.button() in (QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton):
+            self.clicked.emit(event.globalPosition().toPoint())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class MixerPanel(QtWidgets.QWidget):
     addRequested = QtCore.Signal(str)
+    layoutChanged = QtCore.Signal(bool)
 
-    def __init__(self):
+    def __init__(self, horizontal=False):
         super().__init__()
+        self.horizontal = horizontal
         outer = QtWidgets.QHBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)
         self.scroll = QtWidgets.QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.container = QtWidgets.QWidget()
-        self.row = QtWidgets.QHBoxLayout(self.container)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(8)
-        self.row.addStretch()
-        self.scroll.setWidget(self.container)
+        self.scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         outer.addWidget(self.scroll, 1)
-        side = QtWidgets.QVBoxLayout()
-        self.add_button = tool("plus", tr("Add audio device"), object_name="add")
-        self.add_button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QtWidgets.QMenu(self.add_button)
-        menu.addAction(icon("speaker"), tr("Audio output capture"), lambda: self.addRequested.emit("output"))
-        menu.addAction(icon("mic"), tr("Audio input capture"), lambda: self.addRequested.emit("input"))
-        self.add_button.setMenu(menu)
-        side.addWidget(self.add_button)
-        side.addStretch()
-        outer.addLayout(side)
         self.strips = {}
+        self.container = None
+        self.hint = None
         self.meter_timer = QtCore.QTimer(self)
         self.meter_timer.setInterval(33)
         self.meter_timer.timeout.connect(self._tick)
         self.meter_timer.start()
 
-    def set_channels(self, channels):
-        for strip in self.strips.values():
-            strip.setParent(None)
-            strip.deleteLater()
+    def _new_container(self):
+        old = self.scroll.takeWidget()
+        if old is not None:
+            old.hide()
+            old.deleteLater()
+        container = MixerArea()
+        container.clicked.connect(self.show_add_menu)
+        container.setToolTip(tr("Click an empty spot to add an audio device"))
+        layout = QtWidgets.QVBoxLayout(container) if self.horizontal else QtWidgets.QHBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self.scroll.setWidget(container)
+        self.container = container
+        self.row = layout
+        return layout
+
+    def show_add_menu(self, position):
+        menu = QtWidgets.QMenu(self)
+        menu.addAction(icon("speaker"), tr("Audio output capture"), lambda: self.addRequested.emit("output"))
+        menu.addAction(icon("mic"), tr("Audio input capture"), lambda: self.addRequested.emit("input"))
+        menu.addSeparator()
+        layout = menu.addAction(tr("Horizontal layout"))
+        layout.setCheckable(True)
+        layout.setChecked(self.horizontal)
+        layout.toggled.connect(self.layoutChanged.emit)
+        menu.exec(position)
+
+    def set_channels(self, channels, horizontal=None):
+        if horizontal is not None:
+            self.horizontal = horizontal
         self.strips = {}
-        for channel in channels:
-            strip = MixerStrip(channel)
-            self.row.insertWidget(self.row.count() - 1, strip)
+        layout = self._new_container()
+        for index, channel in enumerate(channels):
+            strip = MixerStrip(channel, self.horizontal, (index, len(channels)))
+            layout.addWidget(strip)
             self.strips[channel["id"]] = strip
+        if not channels:
+            self.hint = QtWidgets.QLabel(tr("Click here to add an audio device"))
+            self.hint.setObjectName("sub")
+            self.hint.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            layout.addWidget(self.hint)
+        layout.addStretch()
+        self.scroll.setHorizontalScrollBarPolicy(
+            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff if self.horizontal
+            else QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         return self.strips
 
     def push(self, cid, peaks):
@@ -164,4 +305,3 @@ class MixerPanel(QtWidgets.QWidget):
     def restyle(self):
         for strip in self.strips.values():
             strip.refresh()
-        self.add_button.setIcon(icon("plus"))

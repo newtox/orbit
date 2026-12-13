@@ -5,8 +5,8 @@ from .style import COLORS
 
 
 class Fader(QtWidgets.QSlider):
-    def __init__(self, low, high, value, reset=0):
-        super().__init__(QtCore.Qt.Orientation.Vertical)
+    def __init__(self, low, high, value, reset=0, horizontal=False):
+        super().__init__(QtCore.Qt.Orientation.Horizontal if horizontal else QtCore.Qt.Orientation.Vertical)
         self.reset = reset
         self.setRange(low, high)
         self.setValue(int(value))
@@ -19,9 +19,13 @@ class Fader(QtWidgets.QSlider):
 class Meter(QtWidgets.QWidget):
     FLOOR, TOP = -60.0, 0.0
 
-    def __init__(self):
+    def __init__(self, horizontal=False):
         super().__init__()
-        self.setFixedWidth(16)
+        self.horizontal = horizontal
+        if horizontal:
+            self.setFixedHeight(12)
+        else:
+            self.setFixedWidth(16)
         self.levels = [-90.0, -90.0]
         self.peaks = [-90.0, -90.0]
 
@@ -45,8 +49,10 @@ class Meter(QtWidgets.QWidget):
         painter.setBrush(QtGui.QColor(COLORS["meter"]))
         painter.drawRoundedRect(rect, 4, 4)
         span = self.TOP - self.FLOOR
-        width = (rect.width() - 3) / 2
-        gradient = QtGui.QLinearGradient(0, rect.height(), 0, 0)
+        if self.horizontal:
+            gradient = QtGui.QLinearGradient(0, 0, rect.width(), 0)
+        else:
+            gradient = QtGui.QLinearGradient(0, rect.height(), 0, 0)
         gradient.setColorAt(0.0, QtGui.QColor(COLORS["green"]))
         gradient.setColorAt(0.70, QtGui.QColor("#9ed34a"))
         gradient.setColorAt(0.85, QtGui.QColor(COLORS["amber"]))
@@ -54,11 +60,77 @@ class Meter(QtWidgets.QWidget):
         painter.setBrush(QtGui.QBrush(gradient))
         for i, level in enumerate(self.levels):
             fraction = (min(max(level, self.FLOOR), self.TOP) - self.FLOOR) / span
-            height = fraction * (rect.height() - 2)
-            if height > 0.5:
-                painter.drawRoundedRect(QtCore.QRectF(1 + i * (width + 1), rect.height() - 1 - height, width, height),
-                                        2, 2)
+            if self.horizontal:
+                thickness = (rect.height() - 3) / 2
+                length = fraction * (rect.width() - 2)
+                bar = QtCore.QRectF(1, 1 + i * (thickness + 1), length, thickness)
+            else:
+                thickness = (rect.width() - 3) / 2
+                length = fraction * (rect.height() - 2)
+                bar = QtCore.QRectF(1 + i * (thickness + 1), rect.height() - 1 - length, thickness, length)
+            if length > 0.5:
+                painter.drawRoundedRect(bar, 2, 2)
         painter.end()
+
+
+class EditableLabel(QtWidgets.QLabel):
+    edited = QtCore.Signal(str)
+
+    def __init__(self, text="", armed=None, parent=None):
+        super().__init__(text, parent)
+        self.value = text
+        self.armed = armed or (lambda: True)
+        self.editor = None
+        self.timer = QtCore.QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(QtWidgets.QApplication.doubleClickInterval())
+        self.timer.timeout.connect(self._maybe_edit)
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.MouseButton.LeftButton and self.armed():
+            self.timer.start()
+        event.ignore()
+
+    def mouseDoubleClickEvent(self, event):
+        self.timer.stop()
+        event.ignore()
+
+    def _maybe_edit(self):
+        if QtWidgets.QApplication.mouseButtons() != QtCore.Qt.MouseButton.NoButton:
+            return
+        if not self.rect().contains(self.mapFromGlobal(QtGui.QCursor.pos())):
+            return
+        self.start_edit()
+
+    def start_edit(self):
+        if self.editor is not None or self.parentWidget() is None:
+            return
+        editor = QtWidgets.QLineEdit(self.value, self.parentWidget())
+        editor.setGeometry(self.geometry().adjusted(-2, -2, 2, 2))
+        editor.setAlignment(self.alignment())
+        editor.installEventFilter(self)
+        editor.editingFinished.connect(lambda: self._finish(True))
+        self.editor = editor
+        editor.show()
+        editor.setFocus()
+        editor.selectAll()
+
+    def eventFilter(self, watched, event):
+        if watched is self.editor and event.type() == QtCore.QEvent.Type.KeyPress \
+                and event.key() == QtCore.Qt.Key.Key_Escape:
+            self._finish(False)
+            return True
+        return super().eventFilter(watched, event)
+
+    def _finish(self, commit):
+        editor, self.editor = self.editor, None
+        if editor is None:
+            return
+        text = editor.text().strip()
+        editor.hide()
+        editor.deleteLater()
+        if commit and text != self.value:
+            self.edited.emit(text)
 
 
 def tool(name, tip, slot=None, object_name="flat", checkable=False):

@@ -22,7 +22,7 @@ from .preview import Preview
 from .style import COLORS, apply_theme
 from .transform_dialog import TransformDialog
 from .update import Updater
-from .widgets import card, tool
+from .widgets import EditableLabel, card, tool
 
 ID_ROLE = QtCore.Qt.ItemDataRole.UserRole
 
@@ -40,7 +40,9 @@ class SourceRow(QtWidgets.QWidget):
     visibilityToggled = QtCore.Signal(str, bool)
     lockToggled = QtCore.Signal(str, bool)
 
-    def __init__(self, item, source, scenes=1):
+    renamed = QtCore.Signal(str, str)
+
+    def __init__(self, item, source, scenes=1, armed=None):
         super().__init__()
         self.item = item
         self.source = source
@@ -50,7 +52,9 @@ class SourceRow(QtWidgets.QWidget):
         layout.setSpacing(8)
         self.type_icon = QtWidgets.QLabel()
         layout.addWidget(self.type_icon)
-        self.name = QtWidgets.QLabel(source["name"])
+        self.name = EditableLabel(source["name"], armed)
+        self.name.value = source["name"]
+        self.name.edited.connect(lambda text: text and self.renamed.emit(item["id"], text))
         self.name.setMinimumWidth(20)
         self.name.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         layout.addWidget(self.name, 1)
@@ -257,6 +261,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_scenes(self):
         self.scene_list = QtWidgets.QListWidget()
         self.scene_list.setObjectName("scenes")
+        self.scene_list.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked
+                                        | QtWidgets.QAbstractItemView.EditTrigger.SelectedClicked
+                                        | QtWidgets.QAbstractItemView.EditTrigger.EditKeyPressed)
         self.scene_list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
         self.scene_list.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
         self.scene_dragging = False
@@ -331,8 +338,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.existing_menu.aboutToShow.connect(self._fill_existing_menu)
 
     def _build_mixer(self):
-        self.mixer = MixerPanel()
+        self.mixer = MixerPanel(bool(self.cfg["mixer"].get("horizontal")))
         self.mixer.addRequested.connect(self._add_audio)
+        self.mixer.layoutChanged.connect(self._set_mixer_horizontal)
         self._dock("mixer", tr("Audio Mixer"), self.mixer)
 
     def _build_transitions(self):
@@ -431,6 +439,10 @@ class MainWindow(QtWidgets.QMainWindow):
             action.triggered.connect(lambda _c=False, c=code: self.set_language(c))
             lang_group.addAction(action)
         view.addSeparator()
+        self.mixer_layout_action = view.addAction(tr("Horizontal audio mixer"))
+        self.mixer_layout_action.setCheckable(True)
+        self.mixer_layout_action.setChecked(bool(self.cfg["mixer"].get("horizontal")))
+        self.mixer_layout_action.toggled.connect(self._set_mixer_horizontal)
         docks_menu = view.addMenu(tr("Docks"))
         for dock in self.docks.values():
             docks_menu.addAction(dock.toggleViewAction())
@@ -495,7 +507,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 continue
             item = QtWidgets.QListWidgetItem()
             item.setData(ID_ROLE, scene_item["id"])
-            row = SourceRow(scene_item, source, self._scene_count(source["id"]))
+            row = SourceRow(scene_item, source, self._scene_count(source["id"]),
+                            lambda iid=scene_item["id"]: self._current_source() == iid)
+            row.renamed.connect(self._rename_source_to)
             row.visibilityToggled.connect(self._set_visible)
             row.lockToggled.connect(self._set_locked)
             item.setSizeHint(QtCore.QSize(10, 34))
@@ -508,12 +522,48 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_context()
 
     def refresh_mixer(self):
-        strips = self.mixer.set_channels(self.cfg["audio"])
+        strips = self.mixer.set_channels(self.cfg["audio"], bool(self.cfg["mixer"].get("horizontal")))
         for strip in strips.values():
             strip.gainChanged.connect(self._set_gain)
             strip.muteChanged.connect(self._set_mute)
             strip.propertiesRequested.connect(self._audio_properties)
             strip.removeRequested.connect(self._remove_audio)
+            strip.renamed.connect(self._rename_audio)
+            strip.colorChanged.connect(self._color_audio)
+            strip.moveRequested.connect(self._move_audio)
+
+    def _set_mixer_horizontal(self, horizontal):
+        self.cfg["mixer"]["horizontal"] = bool(horizontal)
+        if self.mixer_layout_action.isChecked() != bool(horizontal):
+            self.mixer_layout_action.setChecked(bool(horizontal))
+        QtCore.QTimer.singleShot(0, self.refresh_mixer)
+        self.schedule_save()
+
+    def _rename_audio(self, cid, name):
+        channel = self._channel(cid)
+        if channel is not None:
+            channel["name"] = name
+            self.mixer.strips[cid].refresh()
+            self.schedule_save()
+
+    def _color_audio(self, cid, color):
+        channel = self._channel(cid)
+        if channel is not None:
+            channel["color"] = color
+            self.mixer.strips[cid].refresh()
+            self.schedule_save()
+
+    def _move_audio(self, cid, delta):
+        channels = self.cfg["audio"]
+        channel = self._channel(cid)
+        if channel is None:
+            return
+        index = channels.index(channel)
+        target = index + delta
+        if 0 <= target < len(channels):
+            channels.insert(target, channels.pop(index))
+            QtCore.QTimer.singleShot(0, self.refresh_mixer)
+            self.schedule_save()
 
     def _current_source(self):
         item = self.source_list.currentItem()
@@ -762,10 +812,26 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cfg["sources"].append(source)
         self._place(source, self.clipboard)
 
+    def _rename_source_to(self, sid, name):
+        source = self.source_of(self._find(sid))
+        if source is not None and name.strip():
+            source["name"] = name.strip()
+            QtCore.QTimer.singleShot(0, lambda: self.refresh_sources(select=sid))
+            self.schedule_save()
+
     def _rename_source(self, sid=None):
-        source = self.source_of(self._find(sid or self._current_source()))
+        sid = sid or self._current_source()
+        source = self.source_of(self._find(sid))
         if source is None:
             return
+        for row in range(self.source_list.count()):
+            entry = self.source_list.item(row)
+            if entry.data(ID_ROLE) == sid:
+                self.source_list.setCurrentItem(entry)
+                widget = self.source_list.itemWidget(entry)
+                if widget is not None:
+                    widget.name.start_edit()
+                    return
         name, ok = QtWidgets.QInputDialog.getText(self, tr("Rename"), tr("Name:"), text=source["name"])
         if ok and name.strip():
             source["name"] = name.strip()
