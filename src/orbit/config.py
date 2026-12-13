@@ -32,6 +32,7 @@ DEFAULTS = {
     "transition": {"kind": "fade", "duration": 300},
     "hotkeys": {"enabled": False},
     "mixer": {"horizontal": False},
+    "docks_locked": False,
     "updates": {"check": True, "skipped": ""},
     "sources": [],
     "scenes": [{"name": "Scene 1", "items": []}],

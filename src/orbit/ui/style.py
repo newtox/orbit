@@ -73,6 +73,9 @@ QLabel#rec { color: $danger; font-weight: 800; }
 QDockWidget { titlebar-close-icon: none; titlebar-normal-icon: none; }
 QDockWidget::title { background: $window; padding: 6px 10px; text-align: left; font-weight: 800; color: $muted; }
 QFrame#card { background: $card; border: 1px solid $border; border-radius: 14px; }
+QFrame#panel { background: $base; border: 1px solid $border; border-radius: 12px; }
+QFrame#panel QListWidget { background: transparent; border: none; border-radius: 0; }
+QFrame#panelBar { background: transparent; border: none; border-top: 1px solid $border; }
 QFrame#previewCard { background: $canvas; border: 1px solid $border; border-radius: 14px; }
 QFrame#contextBar { background: $card; border: 1px solid $border; border-radius: 12px; }
 QFrame#strip { background: $card; border: 1px solid $border; border-radius: 14px; border-top: 3px solid $accent; }

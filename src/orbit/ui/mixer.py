@@ -125,6 +125,7 @@ class MixerStrip(QtWidgets.QFrame):
 
     def _build_horizontal(self):
         self.setMinimumHeight(64)
+        self.setMinimumWidth(500)
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(10, 6, 8, 6)
         layout.setSpacing(10)
@@ -135,17 +136,20 @@ class MixerStrip(QtWidgets.QFrame):
         names.addWidget(self.sub)
         holder = QtWidgets.QWidget()
         holder.setLayout(names)
-        holder.setFixedWidth(150)
-        layout.addWidget(holder)
+        holder.setMinimumWidth(120)
+        holder.setMaximumWidth(170)
+        layout.addWidget(holder, 1)
         bars = QtWidgets.QVBoxLayout()
         bars.setSpacing(4)
         bars.addWidget(self.meter)
         bars.addWidget(self.fader)
-        layout.addLayout(bars, 1)
+        self.meter.setMinimumWidth(100)
+        self.fader.setMinimumWidth(100)
+        layout.addLayout(bars, 3)
         self.gain_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
-        self.gain_label.setFixedWidth(72)
+        self.gain_label.setFixedWidth(66)
         layout.addWidget(self.gain_label)
-        self.mute.setFixedWidth(84)
+        self.mute.setFixedWidth(76)
         layout.addWidget(self.mute)
         layout.addWidget(self.menu_button)
 
@@ -185,7 +189,7 @@ class MixerStrip(QtWidgets.QFrame):
         self._menu(self).exec(event.globalPos())
 
     def refresh(self):
-        width = 220 if self.horizontal else 108
+        width = 160 if self.horizontal else 108
         title = channel_title(self.channel)
         self.title.value = title
         self.title.setText(self._elide(title, self.title, width))
@@ -288,9 +292,7 @@ class MixerPanel(QtWidgets.QWidget):
             self.hint.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             layout.addWidget(self.hint)
         layout.addStretch()
-        self.scroll.setHorizontalScrollBarPolicy(
-            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff if self.horizontal
-            else QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         return self.strips
 
     def push(self, cid, peaks):

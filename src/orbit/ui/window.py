@@ -135,6 +135,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._source_shortcuts()
         self._build_statusbar()
         self._restore_window()
+        self._apply_dock_limits()
+        self._set_docks_locked(bool(self.cfg.get("docks_locked")))
 
         self.engine.frame.connect(self.preview.set_frame)
         self.engine.level.connect(self.mixer.push)
@@ -244,19 +246,34 @@ class MainWindow(QtWidgets.QMainWindow):
         self.docks[key] = dock
         return dock
 
+    def _panel(self, content, buttons=None, margins=(0, 0, 0, 0)):
+        outer = QtWidgets.QWidget()
+        outer_layout = QtWidgets.QVBoxLayout(outer)
+        outer_layout.setContentsMargins(6, 0, 6, 6)
+        frame = QtWidgets.QFrame()
+        frame.setObjectName("panel")
+        layout = QtWidgets.QVBoxLayout(frame)
+        layout.setContentsMargins(*margins)
+        layout.setSpacing(0)
+        if isinstance(content, QtWidgets.QLayout):
+            layout.addLayout(content, 1)
+        else:
+            layout.addWidget(content, 1)
+        if buttons:
+            bar = QtWidgets.QFrame()
+            bar.setObjectName("panelBar")
+            row = QtWidgets.QHBoxLayout(bar)
+            row.setContentsMargins(6, 4, 6, 4)
+            row.setSpacing(2)
+            for button in buttons:
+                row.addWidget(button)
+            row.addStretch()
+            layout.addWidget(bar)
+        outer_layout.addWidget(frame)
+        return outer
+
     def _list_panel(self, list_widget, buttons):
-        widget = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(widget)
-        layout.setContentsMargins(6, 0, 6, 6)
-        layout.setSpacing(6)
-        layout.addWidget(list_widget, 1)
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(4)
-        for button in buttons:
-            row.addWidget(button)
-        row.addStretch()
-        layout.addLayout(row)
-        return widget
+        return self._panel(list_widget, buttons)
 
     def _build_scenes(self):
         self.scene_list = QtWidgets.QListWidget()
@@ -341,12 +358,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.mixer = MixerPanel(bool(self.cfg["mixer"].get("horizontal")))
         self.mixer.addRequested.connect(self._add_audio)
         self.mixer.layoutChanged.connect(self._set_mixer_horizontal)
-        self._dock("mixer", tr("Audio Mixer"), self.mixer)
+        self._dock("mixer", tr("Audio Mixer"), self._panel(self.mixer))
 
     def _build_transitions(self):
-        widget = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(widget)
-        layout.setContentsMargins(8, 0, 8, 8)
+        layout = QtWidgets.QVBoxLayout()
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
         self.transition_box = QtWidgets.QComboBox()
         for kind in KINDS:
             self.transition_box.addItem(transition_label(kind), kind)
@@ -354,6 +371,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.transition_box.currentIndexChanged.connect(self._transition_changed)
         layout.addWidget(self.transition_box)
         row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
         row.addWidget(QtWidgets.QLabel(tr("Duration")))
         self.duration_box = QtWidgets.QSpinBox()
         self.duration_box.setRange(50, 10000)
@@ -365,7 +383,7 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.addLayout(row)
         layout.addStretch()
         self._transition_changed()
-        self._dock("transitions", tr("Scene Transitions"), widget)
+        self._dock("transitions", tr("Scene Transitions"), self._panel(layout))
 
     def _transition_changed(self):
         kind = self.transition_box.currentData()
@@ -374,9 +392,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _build_controls(self):
-        widget = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(widget)
-        layout.setContentsMargins(8, 0, 8, 8)
+        layout = QtWidgets.QVBoxLayout()
+        layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(6)
         self.stream_button = self._control("broadcast", tr("Start Streaming"), lambda: self._toggle_output("stream"))
         self.record_button = self._control("record", tr("Start Recording"), lambda: self._toggle_output("record"))
@@ -385,7 +402,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for button in (self.stream_button, self.record_button, self.settings_button, self.exit_button):
             layout.addWidget(button)
         layout.addStretch()
-        self._dock("controls", tr("Controls"), widget)
+        self._dock("controls", tr("Controls"), self._panel(layout))
 
     def _control(self, name, text, slot):
         button = QtWidgets.QPushButton(text)
@@ -395,11 +412,41 @@ class MainWindow(QtWidgets.QMainWindow):
         button.clicked.connect(slot)
         return button
 
+    DOCK_WIDTHS = {
+        "scenes": (170, None),
+        "sources": (220, None),
+        "mixer": (170, None),
+        "transitions": (210, 280),
+        "controls": (200, 260),
+    }
+    MIXER_WIDTHS = {False: 170, True: 540}
+
+    def _apply_dock_limits(self):
+        for key, (low, high) in self.DOCK_WIDTHS.items():
+            if key == "mixer":
+                low = self.MIXER_WIDTHS[bool(self.cfg["mixer"].get("horizontal"))]
+            for widget in (self.docks[key], self.docks[key].widget()):
+                widget.setMinimumWidth(low)
+                widget.setMaximumWidth(high if high is not None else 16777215)
+
+    def _set_docks_locked(self, locked):
+        self.cfg["docks_locked"] = bool(locked)
+        features = QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable
+        if not locked:
+            features |= (QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetMovable
+                         | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetFloatable)
+        for dock in self.docks.values():
+            if locked and dock.isFloating():
+                dock.setFloating(False)
+            dock.setFeatures(features)
+        self.schedule_save()
+
     def _arrange_docks(self):
+        self._apply_dock_limits()
         order = ["scenes", "sources", "mixer", "transitions", "controls"]
         for left, right in zip(order, order[1:], strict=False):
             self.splitDockWidget(self.docks[left], self.docks[right], QtCore.Qt.Orientation.Horizontal)
-        self.resizeDocks([self.docks[k] for k in order], [230, 300, 520, 200, 220], QtCore.Qt.Orientation.Horizontal)
+        self.resizeDocks([self.docks[k] for k in order], [220, 280, 560, 220, 220], QtCore.Qt.Orientation.Horizontal)
         self.resizeDocks([self.docks["mixer"]], [300], QtCore.Qt.Orientation.Vertical)
 
     def _build_menu(self):
@@ -446,6 +493,11 @@ class MainWindow(QtWidgets.QMainWindow):
         docks_menu = view.addMenu(tr("Docks"))
         for dock in self.docks.values():
             docks_menu.addAction(dock.toggleViewAction())
+        docks_menu.addSeparator()
+        lock = docks_menu.addAction(tr("Lock docks"))
+        lock.setCheckable(True)
+        lock.setChecked(bool(self.cfg.get("docks_locked")))
+        lock.toggled.connect(self._set_docks_locked)
         self._mark(view.addAction(tr("Reset layout"), self._reset_layout), "layout")
 
         help_menu = bar.addMenu(tr("&Help"))
@@ -534,6 +586,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _set_mixer_horizontal(self, horizontal):
         self.cfg["mixer"]["horizontal"] = bool(horizontal)
+        self._apply_dock_limits()
         if self.mixer_layout_action.isChecked() != bool(horizontal):
             self.mixer_layout_action.setChecked(bool(horizontal))
         QtCore.QTimer.singleShot(0, self.refresh_mixer)
@@ -1285,9 +1338,12 @@ class MainWindow(QtWidgets.QMainWindow):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder)))
 
     def _reset_layout(self):
+        for dock in self.docks.values():
+            dock.setFloating(False)
         self.restoreState(self.default_state)
         for dock in self.docks.values():
             dock.show()
+        self._apply_dock_limits()
 
     def _about(self):
         QtWidgets.QMessageBox.about(
