@@ -33,6 +33,7 @@ DEFAULTS = {
     "hotkeys": {"enabled": False},
     "mixer": {"horizontal": False},
     "docks_locked": False,
+    "browser_docks": [],
     "updates": {"check": True, "skipped": ""},
     "sources": [],
     "scenes": [{"name": "Scene 1", "items": []}],

@@ -17,6 +17,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **Show/hide and lock** every source straight from the source list
 - **Shared sources** like in OBS: *Add existing* puts the same source into several scenes, each with its own position, size and rotation. A camera or screen capture is opened only once, no matter how many scenes use it
 - **Copy and paste** sources between scenes (`Ctrl+C`, `Ctrl+V` as reference, `Ctrl+Shift+V` as independent copy), **duplicate scenes**, reorder scenes and sources by drag and drop
+- **Browser docks** for your stream chat, activity feed or any other page (*View → Docks → Browser docks …*), with a shortcut for the Twitch chat. Logins inside a dock are kept
 - **Edit transform** (`Ctrl+E`): exact position and size, rotation in 90° steps and mirroring per scene
 - **Camera settings** for video capture devices: zoom, pan, tilt, focus, exposure, white balance and everything else the camera offers, applied live and restored on every start
 - **Filters** per source with live preview: chroma key, crop, color correction (brightness, contrast, saturation, hue, gamma, opacity), mask (rounded corners, circle or PNG image) and mirror/rotate

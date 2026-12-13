@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QDesktopServices, QImage
 
 from .constants import BROWSER_CSS, DATA_DIR
 from .gst import Gst
@@ -28,6 +28,34 @@ def profile():
         _profile.setPersistentStoragePath(str(storage))
         _profile.setCachePath(str(storage / "cache"))
     return _profile
+
+
+class ExternalLinkPage(QObject):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.page = QWebEnginePage(profile(), self)
+        self.page.urlChanged.connect(self._open)
+
+    def _open(self, url):
+        if url.isValid() and url.scheme() in ("http", "https"):
+            QDesktopServices.openUrl(url)
+        self.deleteLater()
+
+
+def _dock_page_class():
+    class DockPage(QWebEnginePage):
+        def createWindow(self, _type):
+            return ExternalLinkPage(self).page
+
+    return DockPage
+
+
+def dock_view(url, parent=None):
+    view = QWebEngineView(parent)
+    page = _dock_page_class()(profile(), view)
+    view.setPage(page)
+    view.setUrl(resolve_url(url))
+    return view
 
 
 def resolve_url(text):

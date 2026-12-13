@@ -14,6 +14,7 @@ from ..portal import GlobalShortcuts
 from ..sources import CAPTURE_TYPES, TYPES, default_settings, type_label
 from ..sysinfo import CpuMeter
 from ..transitions import KINDS
+from .browser_docks import BrowserDock, BrowserDocksDialog
 from .dialogs import AudioChannelDialog, SettingsDialog, SourceDialog, measure_text
 from .filters_dialog import FiltersDialog
 from .icons import TYPE_ICONS, icon
@@ -131,6 +132,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_controls()
         self._arrange_docks()
         self.default_state = self.saveState()
+        self.browser_docks = {}
+        for entry in self.cfg["browser_docks"]:
+            self._add_browser_dock(entry)
         self._build_menu()
         self._source_shortcuts()
         self._build_statusbar()
@@ -434,10 +438,46 @@ class MainWindow(QtWidgets.QMainWindow):
         if not locked:
             features |= (QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetMovable
                          | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetFloatable)
-        for dock in self.docks.values():
+        for dock in self._all_docks():
             if locked and dock.isFloating():
                 dock.setFloating(False)
             dock.setFeatures(features)
+        self.schedule_save()
+
+    def _all_docks(self):
+        return list(self.docks.values()) + list(getattr(self, "browser_docks", {}).values())
+
+    def _add_browser_dock(self, entry):
+        if not browser.available():
+            return None
+        dock = BrowserDock(entry, self)
+        self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
+        self.browser_docks[entry["id"]] = dock
+        self.resizeDocks([dock], [340], QtCore.Qt.Orientation.Horizontal)
+        return dock
+
+    def _manage_browser_docks(self):
+        dark = self.palette().color(QtGui.QPalette.ColorRole.Window).lightness() < 128
+        dialog = BrowserDocksDialog(self.cfg["browser_docks"], dark, self)
+        if not dialog.exec():
+            return
+        entries = dialog.entries()
+        wanted = {entry["id"] for entry in entries}
+        for entry_id in [entry_id for entry_id in self.browser_docks if entry_id not in wanted]:
+            dock = self.browser_docks.pop(entry_id)
+            self.removeDockWidget(dock)
+            dock.deleteLater()
+        for entry in entries:
+            dock = self.browser_docks.get(entry["id"])
+            if dock is None:
+                dock = self._add_browser_dock(entry)
+            else:
+                dock.update_entry(entry)
+            if dock is not None:
+                dock.show()
+        self.cfg["browser_docks"] = entries
+        self._set_docks_locked(bool(self.cfg.get("docks_locked")))
+        self._build_menu()
         self.schedule_save()
 
     def _arrange_docks(self):
@@ -492,6 +532,15 @@ class MainWindow(QtWidgets.QMainWindow):
         docks_menu = view.addMenu(tr("Docks"))
         for dock in self.docks.values():
             docks_menu.addAction(dock.toggleViewAction())
+        if self.browser_docks:
+            docks_menu.addSeparator()
+            for dock in self.browser_docks.values():
+                docks_menu.addAction(dock.toggleViewAction())
+        docks_menu.addSeparator()
+        manage = self._mark(docks_menu.addAction(tr("Browser docks …"), self._manage_browser_docks), "browser")
+        if not browser.available():
+            manage.setEnabled(False)
+            manage.setToolTip(tr("Browser sources need QtWebEngine (python3-pyside6 with WebEngine)."))
         docks_menu.addSeparator()
         lock = docks_menu.addAction(tr("Lock docks"))
         lock.setCheckable(True)
@@ -1338,7 +1387,7 @@ class MainWindow(QtWidgets.QMainWindow):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder)))
 
     def _reset_layout(self):
-        for dock in self.docks.values():
+        for dock in self._all_docks():
             dock.setFloating(False)
         self.restoreState(self.default_state)
         for dock in self.docks.values():
