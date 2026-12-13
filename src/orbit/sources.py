@@ -131,9 +131,8 @@ def webcam_bin(sid, settings):
     fps = str(settings.get("fps", "Auto"))
     if fps != "Auto":
         parts.append(f"framerate={int(fps)}/1")
-    if parts:
-        spec = ",".join(parts)
-        head.append(capsfilter(f"image/jpeg,{spec}; video/x-raw,{spec}"))
+    spec = "".join(f",{part}" for part in parts)
+    head.append(capsfilter(f"image/jpeg{spec}; video/x-raw{spec}"))
     convert, queue = _tail()
     return _decoded(sid, head, [convert, queue])
 
