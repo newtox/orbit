@@ -37,6 +37,7 @@ DEFAULTS = {
     "browser_docks": [],
     "preview": True,
     "browser_gpu": True,
+    "menu_entry_asked": False,
     "updates": {"check": True, "skipped": ""},
     "sources": [],
     "scenes": [{"name": "Scene 1", "items": []}],

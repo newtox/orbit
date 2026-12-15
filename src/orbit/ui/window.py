@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .. import __version__, browser, config, updater
+from .. import __version__, browser, config, desktop_entry, updater
 from ..constants import APP_TITLE, REPO_URL
 from ..engine import Engine
 from ..gst import PipelineError
@@ -17,7 +17,7 @@ from ..transitions import KINDS
 from .browser_docks import BrowserDock, BrowserDocksDialog
 from .dialogs import AudioChannelDialog, SettingsDialog, SourceDialog, measure_text
 from .filters_dialog import FiltersDialog
-from .icons import TYPE_ICONS, icon
+from .icons import TYPE_ICONS, app_icon, icon
 from .mixer import MixerPanel, channel_title
 from .preview import Preview
 from .style import COLORS, apply_theme
@@ -170,6 +170,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtCore.QTimer.singleShot(500, self._start_shortcuts)
         if self.cfg["updates"].get("check", True):
             QtCore.QTimer.singleShot(8000, lambda: self.updater.check_now(manual=False))
+        QtCore.QTimer.singleShot(1500, self._check_app_menu)
 
         app = QtWidgets.QApplication.instance()
         if hasattr(app.styleHints(), "colorSchemeChanged"):
@@ -576,6 +577,10 @@ class MainWindow(QtWidgets.QMainWindow):
         help_menu = bar.addMenu(tr("&Help"))
         self._mark(help_menu.addAction(tr("Project on GitHub"),
                                        lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(REPO_URL))), "github")
+        if desktop_entry.current_appimage() is not None:
+            help_menu.addAction(tr("Add to application menu"), self._add_to_app_menu)
+            help_menu.addAction(tr("Remove from application menu"), self._remove_from_app_menu)
+            help_menu.addSeparator()
         self._mark(help_menu.addAction(tr("Check for updates …"), lambda: self.updater.check_now(manual=True)),
                    "update")
         auto_update = help_menu.addAction(tr("Check for updates at start"))
@@ -584,6 +589,43 @@ class MainWindow(QtWidgets.QMainWindow):
         auto_update.toggled.connect(self._set_update_check)
         help_menu.addSeparator()
         self._mark(help_menu.addAction(tr("About {app}", app=APP_TITLE), self._about), "info")
+
+    def _save_icon(self, path):
+        if not app_icon(256).save(path, "PNG"):
+            raise OSError(path)
+
+    def _add_to_app_menu(self, quiet=False):
+        appimage = desktop_entry.current_appimage()
+        if appimage is None:
+            return
+        try:
+            desktop_entry.install(appimage, self._save_icon)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self, APP_TITLE, tr("Could not create the menu entry: {error}", error=exc))
+            return
+        if not quiet:
+            QtWidgets.QMessageBox.information(self, APP_TITLE, tr("{app} is now in your application menu.",
+                                                                  app=APP_TITLE))
+
+    def _remove_from_app_menu(self):
+        desktop_entry.remove()
+        self.statusBar().showMessage(tr("Menu entry removed."), 5000)
+
+    def _check_app_menu(self):
+        appimage = desktop_entry.current_appimage()
+        if appimage is None or desktop_entry.is_installed(appimage):
+            return
+        if desktop_entry.is_appimage_entry():
+            self._add_to_app_menu(quiet=True)
+            return
+        if self.cfg.get("menu_entry_asked"):
+            return
+        self.cfg["menu_entry_asked"] = True
+        self.schedule_save()
+        answer = QtWidgets.QMessageBox.question(self, APP_TITLE, tr("Add {app} to your application menu?",
+                                                                     app=APP_TITLE))
+        if answer == QtWidgets.QMessageBox.StandardButton.Yes:
+            self._add_to_app_menu()
 
     def _set_update_check(self, enabled):
         self.cfg["updates"]["check"] = bool(enabled)
