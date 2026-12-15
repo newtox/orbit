@@ -7,6 +7,7 @@ from .widgets import EditableLabel, Fader, Meter, tool
 
 FADER_MIN = -600
 FADER_MAX = 60
+MIME = "application/x-orbit-channel"
 PALETTE = ["#8b6cff", "#22c3ff", "#2fd08a", "#ffc94a", "#ff8a3d", "#ef4b5c", "#ff5fc8", "#9c9db0"]
 
 
@@ -68,6 +69,7 @@ class MixerStrip(QtWidgets.QFrame):
         self.channel = channel
         self.horizontal = horizontal
         self.position = position
+        self.press = None
         self.setObjectName("strip")
         self.setProperty("kind", channel["kind"])
         self.kind_icon = QtWidgets.QLabel()
@@ -183,7 +185,30 @@ class MixerStrip(QtWidgets.QFrame):
             self.colorChanged.emit(self.channel["id"], color.name())
 
     def mousePressEvent(self, event):
+        self.press = event.position().toPoint() if event.button() == QtCore.Qt.MouseButton.LeftButton else None
         event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self.press is None or not event.buttons() & QtCore.Qt.MouseButton.LeftButton:
+            return
+        if (event.position().toPoint() - self.press).manhattanLength() < QtWidgets.QApplication.startDragDistance():
+            return
+        self.press = None
+        self.title.timer.stop()
+        mime = QtCore.QMimeData()
+        mime.setData(MIME, self.channel["id"].encode())
+        drag = QtGui.QDrag(self)
+        drag.setMimeData(mime)
+        pixmap = self.grab()
+        drag.setPixmap(pixmap)
+        drag.setHotSpot(event.position().toPoint())
+        self.setEnabled(False)
+        drag.exec(QtCore.Qt.DropAction.MoveAction)
+        self.setEnabled(True)
+
+    def mouseReleaseEvent(self, event):
+        self.press = None
+        super().mouseReleaseEvent(event)
 
     def contextMenuEvent(self, event):
         self._menu(self).exec(event.globalPos())
@@ -220,6 +245,64 @@ class MixerStrip(QtWidgets.QFrame):
 
 class MixerArea(QtWidgets.QWidget):
     clicked = QtCore.Signal(QtCore.QPoint)
+    dropped = QtCore.Signal(str, int)
+
+    def __init__(self, horizontal):
+        super().__init__()
+        self.horizontal = horizontal
+        self.strips = []
+        self.setAcceptDrops(True)
+        self.line = QtWidgets.QFrame(self)
+        self.line.setObjectName("dropLine")
+        self.line.setStyleSheet(f"background: {COLORS['accent']}; border-radius: 2px;")
+        self.line.hide()
+
+    def _index(self, position):
+        index = 0
+        for strip in self.strips:
+            centre = strip.geometry().center()
+            if (position.y() > centre.y()) if self.horizontal else (position.x() > centre.x()):
+                index += 1
+        return index
+
+    def _show_line(self, index):
+        if not self.strips:
+            return
+        gap = 4
+        if index < len(self.strips):
+            edge = self.strips[index].geometry()
+            start = (edge.top() if self.horizontal else edge.left()) - gap
+        else:
+            edge = self.strips[-1].geometry()
+            start = (edge.bottom() if self.horizontal else edge.right()) + gap
+        first = self.strips[0].geometry()
+        if self.horizontal:
+            self.line.setGeometry(first.left(), start - 1, first.width(), 3)
+        else:
+            self.line.setGeometry(start - 1, first.top(), 3, first.height())
+        self.line.show()
+        self.line.raise_()
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasFormat(MIME):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasFormat(MIME):
+            self._show_line(self._index(event.position().toPoint()))
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event):
+        self.line.hide()
+
+    def dropEvent(self, event):
+        self.line.hide()
+        if not event.mimeData().hasFormat(MIME):
+            return
+        cid = bytes(event.mimeData().data(MIME)).decode()
+        event.acceptProposedAction()
+        index = self._index(event.position().toPoint())
+        QtCore.QTimer.singleShot(0, lambda: self.dropped.emit(cid, index))
 
     def mousePressEvent(self, event):
         if event.button() in (QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton):
@@ -231,6 +314,7 @@ class MixerArea(QtWidgets.QWidget):
 
 class MixerPanel(QtWidgets.QWidget):
     addRequested = QtCore.Signal(str)
+    reorderRequested = QtCore.Signal(str, int)
     layoutChanged = QtCore.Signal(bool)
 
     def __init__(self, horizontal=False):
@@ -255,8 +339,9 @@ class MixerPanel(QtWidgets.QWidget):
         if old is not None:
             old.hide()
             old.deleteLater()
-        container = MixerArea()
+        container = MixerArea(self.horizontal)
         container.clicked.connect(self.show_add_menu)
+        container.dropped.connect(self._dropped)
         container.setToolTip(tr("Click an empty spot to add an audio device"))
         layout = QtWidgets.QVBoxLayout(container) if self.horizontal else QtWidgets.QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -286,6 +371,7 @@ class MixerPanel(QtWidgets.QWidget):
             strip = MixerStrip(channel, self.horizontal, (index, len(channels)))
             layout.addWidget(strip)
             self.strips[channel["id"]] = strip
+            self.container.strips.append(strip)
         if not channels:
             self.hint = QtWidgets.QLabel(tr("Click here to add an audio device"))
             self.hint.setObjectName("sub")
@@ -306,6 +392,16 @@ class MixerPanel(QtWidgets.QWidget):
             return 540
         shown = min(max(1, len(self.strips)), 4)
         return shown * 124 + (shown - 1) * 8 + 34
+
+    def _dropped(self, cid, index):
+        order = list(self.strips)
+        if cid not in order:
+            return
+        old = order.index(cid)
+        if index > old:
+            index -= 1
+        if index != old:
+            self.reorderRequested.emit(cid, index)
 
     def push(self, cid, peaks):
         strip = self.strips.get(cid)

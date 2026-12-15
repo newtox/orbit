@@ -247,8 +247,17 @@ class MainWindow(QtWidgets.QMainWindow):
                          | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetFloatable
                          | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable)
         self.addDockWidget(QtCore.Qt.DockWidgetArea.BottomDockWidgetArea, dock)
+        dock.installEventFilter(self)
         self.docks[key] = dock
         return dock
+
+    def eventFilter(self, watched, event):
+        if isinstance(watched, QtWidgets.QDockWidget) and event.type() == QtCore.QEvent.Type.MouseButtonDblClick \
+                and not watched.isFloating():
+            content = watched.widget()
+            if content is None or event.position().y() < content.geometry().top():
+                return True
+        return super().eventFilter(watched, event)
 
     def _panel(self, content, buttons=None, margins=(0, 0, 0, 0)):
         outer = QtWidgets.QWidget()
@@ -362,6 +371,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.mixer = MixerPanel(bool(self.cfg["mixer"].get("horizontal")))
         self.mixer.addRequested.connect(self._add_audio)
         self.mixer.layoutChanged.connect(self._set_mixer_horizontal)
+        self.mixer.reorderRequested.connect(self._reorder_audio)
         self._dock("mixer", tr("Audio Mixer"), self._panel(self.mixer))
 
     def _build_transitions(self):
@@ -452,6 +462,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return None
         dark = self.palette().color(QtGui.QPalette.ColorRole.Window).lightness() < 128
         dock = BrowserDock(entry, self, dark)
+        dock.installEventFilter(self)
         self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
         self.browser_docks[entry["id"]] = dock
         self.resizeDocks([dock], [340], QtCore.Qt.Orientation.Horizontal)
@@ -661,6 +672,16 @@ class MainWindow(QtWidgets.QMainWindow):
             channel["color"] = color
             self.mixer.strips[cid].refresh()
             self.schedule_save()
+
+    def _reorder_audio(self, cid, index):
+        channels = self.cfg["audio"]
+        channel = self._channel(cid)
+        if channel is None:
+            return
+        channels.remove(channel)
+        channels.insert(max(0, min(index, len(channels))), channel)
+        self.refresh_mixer()
+        self.schedule_save()
 
     def _move_audio(self, cid, delta):
         channels = self.cfg["audio"]
