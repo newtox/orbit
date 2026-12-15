@@ -11,7 +11,7 @@ from ..gst import PipelineError
 from ..i18n import available_languages, tr
 from ..outputs import Output
 from ..portal import GlobalShortcuts
-from ..sources import CAPTURE_TYPES, TYPES, default_settings, type_label
+from ..sources import AUDIO_KIND, CAPTURE_TYPES, TYPES, default_settings, is_audio, type_label
 from ..sysinfo import CpuMeter
 from ..transitions import KINDS
 from .browser_docks import BrowserDock, BrowserDocksDialog
@@ -685,11 +685,24 @@ class MainWindow(QtWidgets.QMainWindow):
             if scene_item["id"] == current:
                 self.source_list.setCurrentItem(item)
         self.updating = False
+        if getattr(self, "mixer", None) is not None:
+            self.refresh_mixer()
         self.preview.select(self._current_source())
         self._update_context()
 
+    def mixer_channels(self):
+        channels = list(self.cfg["audio"])
+        seen = {channel["id"] for channel in channels}
+        for item in self.scene_items():
+            source = self.source_of(item)
+            if is_audio(source) and source["id"] not in seen:
+                seen.add(source["id"])
+                channels.append(source)
+        order = {cid: index for index, cid in enumerate(self.cfg["mixer"].get("order", []))}
+        return sorted(channels, key=lambda channel: order.get(channel["id"], len(order)))
+
     def refresh_mixer(self):
-        strips = self.mixer.set_channels(self.cfg["audio"], bool(self.cfg["mixer"].get("horizontal")))
+        strips = self.mixer.set_channels(self.mixer_channels(), bool(self.cfg["mixer"].get("horizontal")))
         if "mixer" in getattr(self, "docks", {}):
             self._apply_dock_limits()
         for strip in strips.values():
@@ -734,25 +747,29 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mixer.strips[cid].refresh()
             self.schedule_save()
 
+    def _store_mixer_order(self, ids):
+        rest = [cid for cid in self.cfg["mixer"].get("order", []) if cid not in ids]
+        self.cfg["mixer"]["order"] = ids + rest
+
     def _reorder_audio(self, cid, index):
-        channels = self.cfg["audio"]
-        channel = self._channel(cid)
-        if channel is None:
+        ids = [channel["id"] for channel in self.mixer_channels()]
+        if cid not in ids:
             return
-        channels.remove(channel)
-        channels.insert(max(0, min(index, len(channels))), channel)
+        ids.remove(cid)
+        ids.insert(max(0, min(index, len(ids))), cid)
+        self._store_mixer_order(ids)
         self.refresh_mixer()
         self.schedule_save()
 
     def _move_audio(self, cid, delta):
-        channels = self.cfg["audio"]
-        channel = self._channel(cid)
-        if channel is None:
+        ids = [channel["id"] for channel in self.mixer_channels()]
+        if cid not in ids:
             return
-        index = channels.index(channel)
+        index = ids.index(cid)
         target = index + delta
-        if 0 <= target < len(channels):
-            channels.insert(target, channels.pop(index))
+        if 0 <= target < len(ids):
+            ids.insert(target, ids.pop(index))
+            self._store_mixer_order(ids)
             QtCore.QTimer.singleShot(0, self.refresh_mixer)
             self.schedule_save()
 
@@ -778,7 +795,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.context_icon.setPixmap(icon(TYPE_ICONS.get(source["type"], "image"), COLORS["accent"]).pixmap(16, 16))
         self.context_label.setText(f"{source['name']}  ·  {type_label(source['type'])}")
         self.context_properties.setEnabled(True)
-        self.context_filters.setEnabled(True)
+        self.context_filters.setEnabled(not is_audio(source))
         count = len(source.get("filters", []))
         self.context_filters.setText(tr("Filters ({n})", n=count) if count else tr("Filters"))
         self.context_filters.setMinimumWidth(self.context_filters.sizeHint().width())
@@ -929,7 +946,23 @@ class MainWindow(QtWidgets.QMainWindow):
             self.refresh_scenes()
             self.schedule_save()
 
+    def _add_audio_source(self, kind):
+        source = {"id": config.new_id(), "type": kind, "name": "", "settings": {}, "filters": [],
+                  "kind": AUDIO_KIND[kind], "device": "", "device_label": "", "gain": 0.0, "muted": False,
+                  "color": ""}
+        dialog = AudioChannelDialog(source, self)
+        if not dialog.exec():
+            return
+        dialog.apply()
+        if not source["name"]:
+            source["name"] = source.get("device_label") or type_label(kind)
+        self.cfg["sources"].append(source)
+        self._place(source)
+
     def _add_source(self, kind):
+        if kind in AUDIO_KIND:
+            self._add_audio_source(kind)
+            return
         name, ok = QtWidgets.QInputDialog.getText(self, tr("Add source"), tr("Name:"), text=type_label(kind))
         if not ok:
             return
@@ -1079,6 +1112,9 @@ class MainWindow(QtWidgets.QMainWindow):
         source = self.source_of(self._find(sid))
         if source is None:
             return
+        if is_audio(source):
+            self._audio_properties(source["id"])
+            return
         backup = copy.deepcopy(source)
         dialog = SourceDialog(source, self.canvas_size(), self)
         if not dialog.exec():
@@ -1126,7 +1162,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _filters(self, sid):
         source = self.source_of(self._find(sid))
-        if source is None:
+        if source is None or is_audio(source):
             return
         dialog = FiltersDialog(source, self.engine, self)
         dialog.changed.connect(self.schedule_save)
@@ -1200,9 +1236,10 @@ class MainWindow(QtWidgets.QMainWindow):
         menu = QtWidgets.QMenu(self)
         item = self._find(sid)
         source = self.source_of(item)
+        audio_source = is_audio(source)
         if source is not None:
             transform = menu.addMenu(tr("Transform"))
-            transform.setEnabled(not item.get("locked"))
+            transform.setEnabled(not item.get("locked") and not audio_source)
             transform.addAction(tr("Edit transform …"), lambda: self._transform(sid))
             transform.addSeparator()
             transform.addAction(tr("Fit to screen"), lambda: self._fit(item, "fit"))
@@ -1222,7 +1259,7 @@ class MainWindow(QtWidgets.QMainWindow):
             menu.addSeparator()
             menu.addAction(tr("Rename …"), lambda: self._rename_source(sid))
             menu.addAction(tr("Copy"), lambda: self._copy_source(sid))
-            menu.addAction(icon("filter"), tr("Filters …"), lambda: self._filters(sid))
+            menu.addAction(icon("filter"), tr("Filters …"), lambda: self._filters(sid)).setEnabled(not audio_source)
             menu.addAction(icon("gear"), tr("Properties …"), lambda: self._properties(sid))
             menu.addAction(icon("trash"), tr("Remove"), lambda: self._remove_source(sid))
             menu.addSeparator()
@@ -1340,21 +1377,29 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.scene_list.setCurrentRow(index)
 
     def _set_gain(self, cid, gain):
-        for channel in self.cfg["audio"]:
-            if channel["id"] == cid:
-                channel["gain"] = gain
+        channel = self._channel(cid)
+        if channel is not None:
+            channel["gain"] = gain
         self.engine.set_gain(cid, gain)
         self.schedule_save()
 
     def _set_mute(self, cid, muted):
-        for channel in self.cfg["audio"]:
-            if channel["id"] == cid:
-                channel["muted"] = muted
+        channel = self._channel(cid)
+        if channel is not None:
+            channel["muted"] = muted
         self.engine.set_mute(cid, muted)
         self.schedule_save()
 
     def _channel(self, cid):
-        return next((channel for channel in self.cfg["audio"] if channel["id"] == cid), None)
+        channel = next((channel for channel in self.cfg["audio"] if channel["id"] == cid), None)
+        if channel is None:
+            source = self.engine.find_source(cid)
+            if is_audio(source):
+                return source
+        return channel
+
+    def _is_global(self, cid):
+        return any(channel["id"] == cid for channel in self.cfg["audio"])
 
     def _add_audio(self, kind):
         channel = {"id": config.new_id(), "kind": kind, "name": "", "device": "", "gain": 0.0, "muted": False}
@@ -1376,12 +1421,25 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if dialog.apply():
             self.engine.rebuild_audio(channel)
-        self.mixer.strips[cid].refresh()
+            self.engine.apply_layout()
+        if cid in self.mixer.strips:
+            self.mixer.strips[cid].refresh()
+        if not self._is_global(cid):
+            self.refresh_sources()
         self.schedule_save()
 
     def _remove_audio(self, cid):
         channel = self._channel(cid)
         if channel is None:
+            return
+        if not self._is_global(cid):
+            items = [item for item in self.scene_items() if item["source"] == cid]
+            for item in items:
+                self.scene_items().remove(item)
+            self._drop_unused({cid})
+            self.engine.apply_layout()
+            self.refresh_sources()
+            self.schedule_save()
             return
         self.cfg["audio"].remove(channel)
         self.engine.forget_audio(cid)
@@ -1461,6 +1519,14 @@ class MainWindow(QtWidgets.QMainWindow):
         if not dialog.exec():
             return
         restart = dialog.apply()
+        for cid in dialog.apply_audio():
+            channel = self._channel(cid)
+            if channel is not None and self._is_global(cid):
+                self.engine.rebuild_audio(channel)
+            else:
+                self.engine.forget_audio(cid)
+        self.engine.apply_layout()
+        self.refresh_mixer()
         self.save_now()
         if restart:
             self.engine.force_cpu = False

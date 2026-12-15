@@ -36,6 +36,11 @@ def check():
     lines.append(tr("Mask filter: available") if filters.available("mask")
                  else tr("Mask filter: unavailable (pycairo missing)"))
     lines.append(tr("GPU renderer: available") if has("glvideomixer") else tr("GPU renderer: unavailable"))
+    from . import encoders
+    video = [label for _name, label in encoders.available_video()]
+    lines.append(tr("Video encoders: {list}", list=", ".join(video) if video else tr("none")))
+    aac = [name for name in encoders.AAC_ENCODERS if has(name)]
+    lines.append(tr("AAC encoders: {list}", list=", ".join(aac) if aac else tr("none")))
     missing = [name for name in REQUIRED if not has(name)]
     for name, package in OPTIONAL.items():
         if not has(name):

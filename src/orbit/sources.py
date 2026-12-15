@@ -7,8 +7,10 @@ from .i18n import tr
 
 TEXT_PADDING = 12
 _BIN_IDS = itertools.count(1)
-TYPES = ["screen", "window", "browser", "webcam", "image", "color", "text"]
+TYPES = ["screen", "window", "browser", "webcam", "image", "color", "text", "audio_output", "audio_input"]
 CAPTURE_TYPES = ("screen", "window")
+AUDIO_TYPES = ("audio_output", "audio_input")
+AUDIO_KIND = {"audio_output": "output", "audio_input": "input"}
 
 
 def type_label(kind):
@@ -20,12 +22,20 @@ def type_label(kind):
         "image": tr("Image"),
         "color": tr("Color Source"),
         "text": tr("Text"),
+        "audio_output": tr("Audio output capture"),
+        "audio_input": tr("Audio input capture"),
     }.get(kind, kind)
+
+
+def is_audio(source):
+    return source is not None and source.get("type") in AUDIO_TYPES
 
 
 def default_settings(kind, width, height):
     if kind in CAPTURE_TYPES:
         return {"cursor": True, "restore_token": ""}
+    if kind in AUDIO_TYPES:
+        return {}
     if kind == "browser":
         return {"url": "https://", "width": width, "height": height, "fps": 30, "css": "", "muted": False}
     if kind == "webcam":
@@ -286,11 +296,12 @@ def audio_bin(channel, app_sink=None):
     volume.set_property("volume", gain_to_volume(float(channel.get("gain", 0.0))))
     volume.set_property("mute", bool(channel.get("muted")))
     level = make("level", f"level-{channel['id']}", interval=50_000_000, post_messages=True)
+    gate = make("volume", f"gate-{channel['id']}")
     queue = make("queue", leaky="downstream", max_size_buffers=0, max_size_bytes=0, max_size_time=300_000_000)
-    elements = [source, convert, resample, caps, volume, level, queue]
+    elements = [source, convert, resample, caps, volume, level, gate, queue]
     bin_ = Gst.Bin.new(f"audio-{channel['id']}")
     for element in elements:
         bin_.add(element)
     link_many(*elements)
     bin_.add_pad(Gst.GhostPad.new("src", queue.get_static_pad("src")))
-    return bin_, volume
+    return bin_, volume, gate

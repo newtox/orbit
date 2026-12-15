@@ -32,7 +32,7 @@ DEFAULTS = {
     "audio": DEFAULT_AUDIO,
     "transition": {"kind": "fade", "duration": 300},
     "hotkeys": {"enabled": False},
-    "mixer": {"horizontal": False},
+    "mixer": {"horizontal": False, "order": []},
     "docks_locked": False,
     "browser_docks": [],
     "preview": True,
@@ -47,6 +47,8 @@ DEFAULTS = {
 
 ITEM_DEFAULTS = {"x": 0, "y": 0, "w": 0, "h": 0, "visible": True, "locked": False, "rotation": 0, "flip": False}
 SOURCE_DEFAULTS = {"name": "", "settings": {}, "filters": []}
+AUDIO_DEFAULTS = {"device": "", "device_label": "", "gain": 0.0, "muted": False, "color": ""}
+AUDIO_SOURCE_KIND = {"audio_output": "output", "audio_input": "input"}
 
 
 def new_id():
@@ -117,6 +119,10 @@ def normalize(cfg):
         source.setdefault("type", "color")
         for key, value in SOURCE_DEFAULTS.items():
             source.setdefault(key, copy.deepcopy(value))
+        if source["type"] in AUDIO_SOURCE_KIND:
+            source["kind"] = AUDIO_SOURCE_KIND[source["type"]]
+            for key, value in AUDIO_DEFAULTS.items():
+                source.setdefault(key, value)
     known = {source["id"] for source in cfg["sources"]}
     used = set()
     for scene in cfg["scenes"]:

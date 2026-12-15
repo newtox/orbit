@@ -54,6 +54,9 @@ class FiltersDialog(QtWidgets.QDialog):
         left = QtWidgets.QVBoxLayout()
         self.list = QtWidgets.QListWidget()
         self.list.setFixedWidth(230)
+        self.list.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
+        self.list.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
+        self.list.model().rowsMoved.connect(self._dragged)
         self.list.currentRowChanged.connect(self._show)
         self.list.itemChanged.connect(self._toggled)
         left.addWidget(self.list, 1)
@@ -132,6 +135,22 @@ class FiltersDialog(QtWidgets.QDialog):
         if flt is not None:
             self._filters().remove(flt)
             self._structural()
+
+    def _dragged(self, *_args):
+        QtCore.QTimer.singleShot(0, self._apply_drag_order)
+
+    def _apply_drag_order(self):
+        order = [self.list.item(row).data(ID_ROLE) for row in range(self.list.count())]
+        by_id = {flt["id"]: flt for flt in self._filters()}
+        if sorted(order) != sorted(by_id):
+            self.refresh()
+            return
+        current = self.list.currentItem()
+        selected = current.data(ID_ROLE) if current is not None else None
+        if order == [flt["id"] for flt in self._filters()]:
+            return
+        self._filters()[:] = [by_id[fid] for fid in order]
+        self._structural(selected)
 
     def _move(self, delta):
         flt = self._current()

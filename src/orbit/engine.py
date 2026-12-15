@@ -324,6 +324,8 @@ class Engine(QObject):
         source = self.find_source(source_id)
         if source is None or not self.items_of(source_id):
             self.remove_source(source_id)
+        elif sources.is_audio(source):
+            self.add_source(source)
         elif source_id in self.runtimes:
             self._sync_branches(source_id)
         else:
@@ -334,6 +336,11 @@ class Engine(QObject):
         if self.pipeline is None:
             return
         sid = source["id"]
+        if sources.is_audio(source):
+            if sid not in self.audio:
+                self.add_audio(source)
+            self.apply_layout()
+            return
         if sid in self.runtimes:
             self._sync_branches(sid)
             return
@@ -386,6 +393,8 @@ class Engine(QObject):
             self.apply_layout()
 
     def remove_source(self, sid):
+        if sid in self.audio and sid not in {channel["id"] for channel in self.cfg["audio"]}:
+            self.forget_audio(sid)
         self.sizes.pop(sid, None)
         portal = self.portals.pop(sid, None)
         if portal is not None:
@@ -633,6 +642,7 @@ class Engine(QObject):
             old_scene, kind, duration, started = self.transition
             progress = (time.monotonic() - started) / duration
             old_alpha, old_dx, new_alpha, new_dx = transitions.state(kind, progress, width)
+        heard = {}
         for index, scene in enumerate(self.cfg["scenes"]):
             count = len(scene["items"])
             if index == active:
@@ -642,6 +652,8 @@ class Engine(QObject):
             else:
                 alpha, dx, base = 0.0, 0, 1
             for position, item in enumerate(scene["items"]):
+                if item["source"] in self.audio and item.get("visible", True):
+                    heard[item["source"]] = max(heard.get(item["source"], 0.0), alpha)
                 runtime = self.runtimes.get(item["source"])
                 branch = runtime.branches.get(item["id"]) if runtime is not None else None
                 if branch is None:
@@ -661,6 +673,15 @@ class Engine(QObject):
                 pad.set_property("height", max(0, int(item["h"])))
                 pad.set_property("zorder", base + count - position)
                 pad.set_property("alpha", float(shown))
+        self._apply_audio_gates(heard)
+
+    def _apply_audio_gates(self, heard):
+        global_ids = {channel["id"] for channel in self.cfg["audio"]}
+        for cid, entry in self.audio.items():
+            level = 1.0 if cid in global_ids else heard.get(cid, 0.0)
+            gate = entry[3]
+            if abs(gate.get_property("volume") - level) > 1e-4:
+                gate.set_property("volume", float(level))
 
     def add_audio(self, channel):
         if self.pipeline is None:
@@ -678,7 +699,7 @@ class Engine(QObject):
                     raise PipelineError(str(exc)) from exc
             else:
                 self.app_audio.release(channel["id"])
-            bin_, volume = sources.audio_bin(channel, sink)
+            bin_, volume, gate = sources.audio_bin(channel, sink)
         except PipelineError as exc:
             self.audioFailed.emit(channel["id"], str(exc))
             return
@@ -687,7 +708,9 @@ class Engine(QObject):
         self.pipeline.add(bin_)
         pad = request_pad(self.amix, "sink_%u")
         bin_.get_static_pad("src").link(pad)
-        self.audio[channel["id"]] = (bin_, pad, volume)
+        self.audio[channel["id"]] = (bin_, pad, volume, gate)
+        if channel["id"] not in {global_channel["id"] for global_channel in self.cfg["audio"]}:
+            gate.set_property("volume", 0.0)
         if not bin_.sync_state_with_parent():
             self.remove_audio(channel["id"])
             self._resume()
@@ -696,7 +719,7 @@ class Engine(QObject):
         entry = self.audio.pop(cid, None)
         if entry is None:
             return
-        bin_, pad, _volume = entry
+        bin_, pad = entry[0], entry[1]
         bin_.set_state(Gst.State.NULL)
         if self.pipeline is not None and bin_.get_parent() is self.pipeline:
             self.pipeline.remove(bin_)

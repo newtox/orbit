@@ -305,7 +305,7 @@ class MixerArea(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, lambda: self.dropped.emit(cid, index))
 
     def mousePressEvent(self, event):
-        if event.button() in (QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton):
+        if event.button() == QtCore.Qt.MouseButton.RightButton:
             self.clicked.emit(event.globalPosition().toPoint())
             event.accept()
             return
@@ -342,7 +342,6 @@ class MixerPanel(QtWidgets.QWidget):
         container = MixerArea(self.horizontal)
         container.clicked.connect(self.show_add_menu)
         container.dropped.connect(self._dropped)
-        container.setToolTip(tr("Click an empty spot to add an audio device"))
         layout = QtWidgets.QVBoxLayout(container) if self.horizontal else QtWidgets.QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -353,9 +352,6 @@ class MixerPanel(QtWidgets.QWidget):
 
     def show_add_menu(self, position):
         menu = QtWidgets.QMenu(self)
-        menu.addAction(icon("speaker"), tr("Audio output capture"), lambda: self.addRequested.emit("output"))
-        menu.addAction(icon("mic"), tr("Audio input capture"), lambda: self.addRequested.emit("input"))
-        menu.addSeparator()
         layout = menu.addAction(tr("Horizontal layout"))
         layout.setCheckable(True)
         layout.setChecked(self.horizontal)
@@ -373,7 +369,8 @@ class MixerPanel(QtWidgets.QWidget):
             self.strips[channel["id"]] = strip
             self.container.strips.append(strip)
         if not channels:
-            self.hint = QtWidgets.QLabel(tr("Click here to add an audio device"))
+            self.hint = QtWidgets.QLabel(tr("Add audio under Sources → + → Audio output or Audio input capture"))
+            self.hint.setWordWrap(True)
             self.hint.setObjectName("sub")
             self.hint.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             layout.addWidget(self.hint)

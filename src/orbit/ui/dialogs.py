@@ -354,7 +354,7 @@ class AudioChannelDialog(QDialog):
     def apply(self):
         changed = self.device.currentData() != self.channel.get("device", "")
         self.channel["name"] = self.name.text().strip()
-        self.channel["device"] = self.device.currentData()
+        self.channel["device"] = self.device.currentData() or ""
         data = self.device.currentData()
         if app_audio.is_app_device(data):
             self.channel["device_label"] = self.app_labels.get(data, app_audio.key_of(data))
@@ -375,7 +375,57 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._video_tab(), tr("Video"))
         tabs.addTab(self._record_tab(), tr("Recording"))
         tabs.addTab(self._stream_tab(), tr("Stream"))
+        tabs.addTab(self._audio_tab(), tr("Audio"))
         _buttons(self, layout)
+
+    GLOBAL_AUDIO = (("desktop", "output"), ("mic", "input"))
+
+    def _audio_tab(self):
+        widget, form = self._form()
+        self.global_audio = {}
+        for cid, kind in self.GLOBAL_AUDIO:
+            box = QComboBox()
+            box.addItem(tr("Disabled"), None)
+            box.addItem(tr("Default output") if kind == "output" else tr("Default microphone"), "")
+            for label, name in (audio.outputs() if kind == "output" else audio.inputs()):
+                box.addItem(label, name)
+            channel = next((c for c in self.cfg["audio"] if c["id"] == cid), None)
+            if channel is None:
+                box.setCurrentIndex(0)
+            else:
+                index = box.findData(channel.get("device", ""))
+                if index < 0:
+                    box.addItem(channel.get("device_label") or channel["device"], channel["device"])
+                    index = box.count() - 1
+                box.setCurrentIndex(index)
+            self.global_audio[cid] = (kind, box)
+            form.addRow(tr("Desktop Audio") if kind == "output" else tr("Mic/Aux"), box)
+        hint = QLabel(tr("Global audio is heard in every scene. Audio that belongs to a single scene, such as a "
+                         "game or an application, is added as a source under Sources."))
+        hint.setObjectName("sub")
+        hint.setWordWrap(True)
+        form.addRow(hint)
+        return widget
+
+    def apply_audio(self):
+        changed = []
+        for cid, (kind, box) in self.global_audio.items():
+            device = box.currentData()
+            channel = next((c for c in self.cfg["audio"] if c["id"] == cid), None)
+            if device is None:
+                if channel is not None:
+                    self.cfg["audio"].remove(channel)
+                    changed.append(cid)
+                continue
+            if channel is None:
+                channel = {"id": cid, "kind": kind, "name": "", "device": device, "gain": 0.0, "muted": False}
+                self.cfg["audio"].insert(0 if kind == "output" else len(self.cfg["audio"]), channel)
+                changed.append(cid)
+            elif channel.get("device", "") != device:
+                channel["device"] = device
+                changed.append(cid)
+            channel["device_label"] = box.currentText() if device else ""
+        return changed
 
     def _form(self):
         widget = QWidget()
@@ -386,8 +436,15 @@ class SettingsDialog(QDialog):
 
     def _encoder_box(self, current):
         box = QComboBox()
+        available = encoders.available_video()
+        if not available:
+            box.addItem(tr("No H.264 encoder found"), "auto")
+            box.setEnabled(False)
+            box.setToolTip(tr("GStreamer on this system has no H.264 encoder (x264, OpenH264, NVENC or VA-API). "
+                              "Run the AppImage with --check to see what is missing."))
+            return box
         box.addItem(tr("Automatic"), "auto")
-        for name, label in encoders.available_video():
+        for name, label in available:
             box.addItem(label, name)
         box.setCurrentIndex(max(0, box.findData(current)))
         return box
