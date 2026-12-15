@@ -1384,7 +1384,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if channel is None:
             return
         self.cfg["audio"].remove(channel)
-        self.engine.remove_audio(cid)
+        self.engine.forget_audio(cid)
         self.refresh_mixer()
         self.schedule_save()
 

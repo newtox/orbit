@@ -6,7 +6,7 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 
-from . import browser, filters, sources, transitions
+from . import app_audio, browser, filters, sources, transitions
 from .audio import gain_to_volume
 from .constants import PREVIEW_FPS
 from .gst import GLib, Gst, PipelineError, capsfilter, link_many, make, request_pad, set_prop
@@ -62,6 +62,13 @@ class Engine(QObject):
         self.closing = {}
         self.force_cpu = False
         self.audio = {}
+        self.app_audio = app_audio.AppAudio()
+        self.app_timer = QTimer(self)
+        self.app_timer.setInterval(2000)
+        self.app_timer.timeout.connect(self.app_audio.relink_async)
+        if app_audio.available():
+            app_audio.cleanup_stale()
+            self.app_timer.start()
         self.portals = {}
         self.portal_queue = []
         self.portal_busy = None
@@ -121,6 +128,8 @@ class Engine(QObject):
         self.audio.clear()
         self.portal_queue.clear()
         if close_portals:
+            self.app_timer.stop()
+            self.app_audio.release_all()
             for portal in self.portals.values():
                 portal.close()
             self.portals.clear()
@@ -656,10 +665,22 @@ class Engine(QObject):
     def add_audio(self, channel):
         if self.pipeline is None:
             return
+        device = channel.get("device", "")
+        sink = None
         try:
-            bin_, volume = sources.audio_bin(channel)
+            if app_audio.is_app_device(device):
+                if not app_audio.available():
+                    raise PipelineError(tr("Application audio needs pw-dump, pw-link and pactl."))
+                try:
+                    sink = self.app_audio.ensure(channel["id"], app_audio.key_of(device),
+                                                 channel.get("device_label", ""))
+                except OSError as exc:
+                    raise PipelineError(str(exc)) from exc
+            else:
+                self.app_audio.release(channel["id"])
+            bin_, volume = sources.audio_bin(channel, sink)
         except PipelineError as exc:
-            self.error.emit(str(exc))
+            self.audioFailed.emit(channel["id"], str(exc))
             return
         if self.pipeline.get_by_name(bin_.get_name()) is not None:
             return
@@ -685,6 +706,10 @@ class Engine(QObject):
     def rebuild_audio(self, channel):
         self.remove_audio(channel["id"])
         self.add_audio(channel)
+
+    def forget_audio(self, cid):
+        self.remove_audio(cid)
+        self.app_audio.release(cid)
 
     def set_gain(self, cid, gain):
         if cid in self.audio:

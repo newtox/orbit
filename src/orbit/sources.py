@@ -269,9 +269,12 @@ def build(item, fps):
     raise PipelineError(tr("Unknown source type {kind}", kind=kind))
 
 
-def audio_bin(channel):
+def audio_bin(channel, app_sink=None):
     source = make("pulsesrc")
-    device = capture_device(channel["kind"], channel.get("device", ""))
+    if app_sink:
+        device = f"{app_sink}.monitor"
+    else:
+        device = capture_device(channel["kind"], channel.get("device", ""))
     if device:
         set_prop(source, "device", device)
     set_prop(source, "provide-clock", False)

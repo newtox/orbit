@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import audio, encoders, v4l2
+from .. import app_audio, audio, encoders, v4l2
 from ..gst import device_path, list_devices
 from ..i18n import tr
 from ..sources import TEXT_PADDING, type_label
@@ -323,13 +323,28 @@ class AudioChannelDialog(QDialog):
         self.device.addItem(tr("Default output") if output else tr("Default microphone"), "")
         for label, name in (audio.outputs() if output else audio.inputs()):
             self.device.addItem(label, name)
-        index = self.device.findData(channel.get("device", ""))
-        if index < 0 and channel.get("device"):
-            self.device.addItem(channel["device"], channel["device"])
+        current = channel.get("device", "")
+        self.app_labels = {}
+        if output and app_audio.available():
+            apps = app_audio.list_apps()
+            if apps or app_audio.is_app_device(current):
+                self.device.insertSeparator(self.device.count())
+            for key, label in apps:
+                self.app_labels[app_audio.device_for(key)] = label
+                self.device.addItem(tr("Application: {name}", name=label), app_audio.device_for(key))
+        index = self.device.findData(current)
+        if index < 0 and current:
+            if app_audio.is_app_device(current):
+                label = channel.get("device_label") or app_audio.key_of(current)
+                self.app_labels[current] = label
+                self.device.addItem(tr("Application: {name} (not running)", name=label), current)
+            else:
+                self.device.addItem(current, current)
             index = self.device.count() - 1
         self.device.setCurrentIndex(max(0, index))
         form.addRow(tr("Device"), self.device)
-        hint = QLabel(tr("Records everything that plays on this output (speakers, headset, virtual sink).")
+        hint = QLabel(tr("Records everything that plays on this output (speakers, headset, virtual sink), "
+                         "or only one application. An application keeps playing on its own output as usual.")
                       if output else tr("Records this microphone or input device."))
         hint.setObjectName("sub")
         hint.setWordWrap(True)
@@ -340,7 +355,11 @@ class AudioChannelDialog(QDialog):
         changed = self.device.currentData() != self.channel.get("device", "")
         self.channel["name"] = self.name.text().strip()
         self.channel["device"] = self.device.currentData()
-        self.channel["device_label"] = self.device.currentText() if self.device.currentData() else ""
+        data = self.device.currentData()
+        if app_audio.is_app_device(data):
+            self.channel["device_label"] = self.app_labels.get(data, app_audio.key_of(data))
+        else:
+            self.channel["device_label"] = self.device.currentText() if data else ""
         return changed
 
 
