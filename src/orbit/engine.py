@@ -60,6 +60,7 @@ class Engine(QObject):
         self.preview_size = (960, 540)
         self.runtimes = {}
         self.closing = {}
+        self.force_cpu = False
         self.audio = {}
         self.portals = {}
         self.portal_queue = []
@@ -75,7 +76,7 @@ class Engine(QObject):
         self.transition_timer.timeout.connect(self._step_transition)
 
     def gpu(self):
-        return self.cfg["video"].get("renderer", "cpu") == "gpu"
+        return self.cfg["video"].get("renderer", "cpu") == "gpu" and not self.force_cpu
 
     def canvas(self):
         video = self.cfg["video"]
@@ -86,7 +87,7 @@ class Engine(QObject):
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             if self.gpu():
                 self.stop()
-                self.cfg["video"]["renderer"] = "cpu"
+                self.force_cpu = True
                 self.rendererFallback.emit(tr("OpenGL is not available"))
                 self._build()
                 if self.pipeline.set_state(Gst.State.PLAYING) != Gst.StateChangeReturn.FAILURE:
@@ -733,10 +734,10 @@ class Engine(QObject):
         kind = message.type
         if kind == Gst.MessageType.ERROR:
             err, _debug = message.parse_error()
-            if self.gpu() and self._is_gl(message.src):
+            kind, owner = self._owner(message.src)
+            if kind not in ("source", "stale", "audio") and self.gpu() and self._is_gl(message.src):
                 GLib.idle_add(self._fallback_to_cpu, err.message)
                 return
-            kind, owner = self._owner(message.src)
             if kind == "source":
                 if self._first_report(owner):
                     self.sourceFailed.emit(owner, err.message)
@@ -763,7 +764,7 @@ class Engine(QObject):
     def _fallback_to_cpu(self, message):
         if not self.gpu():
             return False
-        self.cfg["video"]["renderer"] = "cpu"
+        self.force_cpu = True
         self.restart()
         self.rendererFallback.emit(message)
         return False

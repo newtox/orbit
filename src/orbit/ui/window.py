@@ -1236,8 +1236,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("Audio “{name}”: {error}", name=name, error=message), 15000)
 
     def _on_renderer_fallback(self, message):
-        self.save_now()
-        self.statusBar().showMessage(tr("GPU renderer unavailable, using the CPU: {error}", error=message), 20000)
+        self.statusBar().showMessage(tr("GPU renderer unavailable, using the CPU until Orbit restarts: {error}",
+                                        error=message), 60000)
 
     def _shortcut_list(self):
         items = [
@@ -1421,6 +1421,7 @@ class MainWindow(QtWidgets.QMainWindow):
         restart = dialog.apply()
         self.save_now()
         if restart:
+            self.engine.force_cpu = False
             try:
                 self.engine.restart()
             except PipelineError as exc:

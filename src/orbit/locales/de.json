@@ -114,7 +114,7 @@
   "Font": "Schriftart",
   "Format": "Format",
   "GPU (OpenGL)": "GPU (OpenGL)",
-  "GPU renderer unavailable, using the CPU: {error}": "GPU-Renderer nicht verfügbar, nutze die CPU: {error}",
+  "GPU renderer unavailable, using the CPU until Orbit restarts: {error}": "GPU-Renderer nicht verfügbar, bis zum Neustart von Orbit läuft die CPU: {error}",
   "GPU renderer: available": "GPU-Renderer: verfügbar",
   "GPU renderer: unavailable": "GPU-Renderer: nicht verfügbar",
   "GStreamer element “{name}” is missing": "GStreamer-Element „{name}“ fehlt",
