@@ -5,6 +5,7 @@ import sys
 from . import config, portal, updater
 from .constants import APP_ID, APP_TITLE, CONFIG_FILE, DESKTOP_ID
 from .gst import GLib, Gst, has
+from .gst import init as init_gstreamer
 from .i18n import tr
 
 REQUIRED = ["compositor", "audiomixer", "appsink", "appsrc", "videoconvert", "videoscale", "videorate",
@@ -21,7 +22,7 @@ OPTIONAL = {
 
 
 def check():
-    Gst.init(None)
+    init_gstreamer()
     from . import browser, filters
 
     lines = [f"GStreamer {'.'.join(str(n) for n in Gst.version()[:3])}"]
@@ -66,7 +67,7 @@ def install_glib_pump(app):
 
 def run(argv):
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--autoplay-policy=no-user-gesture-required")
-    Gst.init(None)
+    init_gstreamer()
     from PySide6 import QtGui, QtWidgets
 
     from .ui.icons import app_icon

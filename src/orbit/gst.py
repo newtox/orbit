@@ -28,6 +28,15 @@ def set_prop(obj, key, value):
     return True
 
 
+def init():
+    if Gst.is_initialized():
+        return
+    try:
+        Gst.init(None)
+    except TypeError:
+        Gst.init([])
+
+
 def make(factory, name=None, **props):
     element = Gst.ElementFactory.make(factory, name)
     if element is None:
