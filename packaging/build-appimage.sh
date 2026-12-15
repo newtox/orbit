@@ -137,6 +137,18 @@ bundle_set() {
         install -m644 "$(readlink -f "$libdir/$lib")" "$target/lib/$lib"
         patchelf --set-rpath '$ORIGIN' "$target/lib/$lib"
     done
+    for lib in $libs; do
+        case "$lib" in
+            libgst*) ;;
+            *) continue ;;
+        esac
+        local private="liborbit-${lib#lib}"
+        mv "$target/lib/$lib" "$target/lib/$private"
+        patchelf --set-soname "$private" "$target/lib/$private"
+        for file in "$target"/*.so "$target"/lib/*; do
+            patchelf --replace-needed "$lib" "$private" "$file"
+        done
+    done
 }
 
 bundle_gst_fallback() {

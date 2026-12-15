@@ -16,6 +16,10 @@ def has(factory):
     return Gst.ElementFactory.find(factory) is not None
 
 
+def usable(factory):
+    return Gst.ElementFactory.make(factory, None) is not None
+
+
 def set_prop(obj, key, value):
     spec = obj.find_property(key)
     if spec is None:

@@ -4,7 +4,7 @@ import sys
 
 from . import config, portal, updater
 from .constants import APP_ID, APP_TITLE, CONFIG_FILE, DESKTOP_ID
-from .gst import GLib, Gst, has
+from .gst import GLib, Gst, has, usable
 from .gst import init as init_gstreamer
 from .i18n import tr
 
@@ -18,6 +18,8 @@ OPTIONAL = {
     "matroskamux": "gstreamer1-plugins-good",
     "flvmux": "gstreamer1-plugins-good",
     "h264parse": "gstreamer1-plugins-bad-free",
+    "aacparse": "gstreamer1-plugins-good",
+    "rtmp2sink": "gstreamer1-plugins-bad-free",
 }
 
 
@@ -48,7 +50,7 @@ def check():
         lines.append(tr("Bundled plugin {name} failed: {error}", name=name, error=error))
     missing = [name for name in REQUIRED if not has(name)]
     for name, package in OPTIONAL.items():
-        if not has(name):
+        if not usable(name):
             lines.append(f"{name}  →  {package}")
     for name in missing:
         lines.append(tr("Missing: {name}", name=name))
