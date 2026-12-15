@@ -49,6 +49,7 @@ ITEM_DEFAULTS = {"x": 0, "y": 0, "w": 0, "h": 0, "visible": True, "locked": Fals
 SOURCE_DEFAULTS = {"name": "", "settings": {}, "filters": []}
 AUDIO_DEFAULTS = {"device": "", "device_label": "", "gain": 0.0, "muted": False, "color": ""}
 AUDIO_SOURCE_KIND = {"audio_output": "output", "audio_input": "input"}
+GLOBAL_AUDIO_IDS = ("desktop", "mic")
 
 
 def new_id():
@@ -80,6 +81,39 @@ def migrate(data):
                                  "muted": bool(old.get("muted", False))})
         data["audio"] = channels
     migrate_scenes(data)
+    migrate_audio_channels(data)
+    return data
+
+
+def migrate_audio_channels(data):
+    audio = data.get("audio")
+    if not isinstance(audio, list):
+        return data
+    kinds = {kind: kind_type for kind_type, kind in AUDIO_SOURCE_KIND.items()}
+    extra = [channel for channel in audio
+             if isinstance(channel, dict) and channel.get("id") not in GLOBAL_AUDIO_IDS
+             and channel.get("kind") in kinds]
+    if not extra:
+        return data
+    data["audio"] = [channel for channel in audio if channel not in extra]
+    sources = data.setdefault("sources", [])
+    scenes = data.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        scenes = data["scenes"] = copy.deepcopy(DEFAULTS["scenes"])
+    for channel in extra:
+        cid = channel.get("id") or new_id()
+        source = {key: channel.get(key, value) for key, value in AUDIO_DEFAULTS.items()}
+        source.update({
+            "id": cid,
+            "type": kinds[channel["kind"]],
+            "kind": channel["kind"],
+            "name": channel.get("name") or channel.get("device_label") or "",
+            "settings": {},
+            "filters": [],
+        })
+        sources.append(source)
+        for scene in scenes:
+            scene.setdefault("items", []).append({"id": new_id(), "source": cid})
     return data
 
 

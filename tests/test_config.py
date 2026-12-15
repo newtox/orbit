@@ -63,3 +63,33 @@ def test_save_and_load_roundtrip(tmp_path, monkeypatch):
     assert (tmp_path / "config.json").stat().st_mode & 0o777 == 0o600
     assert json.loads((tmp_path / "config.json").read_text())["stream"]["key"] == "secret"
     assert config.load()["stream"]["key"] == "secret"
+
+
+def test_mixer_channels_become_sources_in_every_scene():
+    data = {
+        "audio": [
+            {"id": "desktop", "kind": "output", "name": "", "device": "", "gain": 0.0, "muted": False},
+            {"id": "spot", "kind": "output", "name": "Spotify", "device": "orbit-app:spotify",
+             "device_label": "Spotify", "gain": -6.0, "muted": True, "color": "#ff0000"},
+            {"id": "mic2", "kind": "input", "name": "", "device": "alsa_input.usb", "device_label": "Rode",
+             "gain": 0.0, "muted": False},
+        ],
+        "scenes": [{"name": "A", "items": []}, {"name": "B", "items": []}],
+        "mixer": {"horizontal": False, "order": ["spot", "desktop", "mic2"]},
+    }
+    cfg = config.normalize(config.merge(config.DEFAULTS, config.migrate(data)))
+    assert [channel["id"] for channel in cfg["audio"]] == ["desktop"]
+    sources = {source["id"]: source for source in cfg["sources"]}
+    assert sources["spot"]["type"] == "audio_output"
+    assert sources["spot"]["name"] == "Spotify"
+    assert sources["spot"]["device"] == "orbit-app:spotify"
+    assert sources["spot"]["gain"] == -6.0 and sources["spot"]["muted"] is True
+    assert sources["spot"]["color"] == "#ff0000"
+    assert sources["mic2"]["type"] == "audio_input"
+    assert sources["mic2"]["name"] == "Rode"
+    for scene in cfg["scenes"]:
+        assert {item["source"] for item in scene["items"]} == {"spot", "mic2"}
+    assert cfg["mixer"]["order"] == ["spot", "desktop", "mic2"]
+    again = config.normalize(config.merge(config.DEFAULTS, config.migrate(cfg)))
+    assert len(again["sources"]) == 2
+    assert all(len(scene["items"]) == 2 for scene in again["scenes"])
