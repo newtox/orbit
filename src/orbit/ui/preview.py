@@ -18,6 +18,7 @@ class Preview(QWidget):
         super().__init__(parent)
         self.provider = provider
         self.image = None
+        self.disabled_text = ""
         self.selection = None
         self.drag = None
         self.setMouseTracking(True)
@@ -106,7 +107,11 @@ class Preview(QWidget):
         painter.fillRect(self.rect(), QColor(COLORS["canvas"]))
         width, height = self.provider.canvas_size()
         target = self._to_widget(QRectF(0, 0, width, height))
-        if self.image is not None:
+        if self.disabled_text:
+            painter.fillRect(target, Qt.GlobalColor.black)
+            painter.setPen(QColor(COLORS["muted"]))
+            painter.drawText(target, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.disabled_text)
+        elif self.image is not None:
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawImage(target, self.image)
         else:

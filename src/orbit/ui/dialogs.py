@@ -401,6 +401,14 @@ class SettingsDialog(QDialog):
         hint.setObjectName("sub")
         hint.setWordWrap(True)
         form.addRow(hint)
+        self.browser_gpu = QCheckBox(tr("Use the graphics card for browser sources and docks"))
+        self.browser_gpu.setChecked(bool(self.cfg.get("browser_gpu", True)))
+        form.addRow("", self.browser_gpu)
+        browser_hint = QLabel(tr("Turn this off when a game needs all of the graphics memory. Alerts and chats are "
+                                 "then drawn by the CPU. Takes effect after a restart of Orbit."))
+        browser_hint.setObjectName("sub")
+        browser_hint.setWordWrap(True)
+        form.addRow(browser_hint)
         return widget
 
     def _record_tab(self):
@@ -472,6 +480,7 @@ class SettingsDialog(QDialog):
                                               video.get("renderer", "gpu")):
             video.update(width=width, height=height, fps=fps, renderer=renderer)
             restart = True
+        self.cfg["browser_gpu"] = self.browser_gpu.isChecked()
         rec = self.cfg["recording"]
         rec["path"] = self.rec_path.text().strip() or rec["path"]
         rec["format"] = self.rec_format.currentData()

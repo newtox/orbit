@@ -93,6 +93,9 @@ def run(argv):
     if not first_start:
         config.backup("start")
     cfg = config.load()
+    if not cfg.get("browser_gpu", True):
+        flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --disable-gpu --disable-gpu-compositing".strip()
     if first_start:
         cfg["scenes"][0]["name"] = tr("Scene {n}", n=1)
     apply_theme(app, cfg["theme"])

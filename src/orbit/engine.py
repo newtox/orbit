@@ -54,6 +54,9 @@ class Engine(QObject):
         self.comp = None
         self.amix = None
         self.preview_caps = None
+        self.preview_valve = None
+        self.out_valve = None
+        self.preview_enabled = True
         self.preview_size = (960, 540)
         self.runtimes = {}
         self.closing = {}
@@ -111,6 +114,8 @@ class Engine(QObject):
         self.comp = None
         self.amix = None
         self.preview_caps = None
+        self.preview_valve = None
+        self.out_valve = None
         self.runtimes.clear()
         self.audio.clear()
         self.portal_queue.clear()
@@ -145,11 +150,13 @@ class Engine(QObject):
     def add_output(self, output):
         with self.lock:
             self.outputs.append(output)
+        self._update_out_valve()
 
     def remove_output(self, output):
         with self.lock:
             if output in self.outputs:
                 self.outputs.remove(output)
+        self._update_out_valve()
 
     def _preview_caps_string(self):
         width, height = self.preview_size
@@ -187,17 +194,21 @@ class Engine(QObject):
         tee = make("tee", allow_not_linked=True)
 
         preview_queue = make("queue", leaky="downstream", max_size_buffers=1, max_size_bytes=0, max_size_time=0)
+        preview_valve = make("valve", drop=not self.preview_enabled, drop_mode="forward-sticky-events")
         preview_rate = make("videorate", drop_only=True, max_rate=min(fps, PREVIEW_FPS))
         preview_scale = make("videoscale")
         preview_convert = make("videoconvert", n_threads=0)
         preview_caps = capsfilter(self._preview_caps_string())
         set_prop(preview_caps, "caps-change-mode", "delayed")
-        preview_sink = make("appsink", emit_signals=True, sync=False, max_buffers=1, drop=True)
+        preview_sink = make("appsink", emit_signals=True, sync=False, max_buffers=1, drop=True, **{"async": False})
 
         out_queue = make("queue", leaky="downstream", max_size_buffers=8, max_size_bytes=0, max_size_time=0)
+        with self.lock:
+            idle = not self.outputs
+        out_valve = make("valve", drop=idle, drop_mode="forward-sticky-events")
         out_convert = make("videoconvert", n_threads=0)
         out_caps = capsfilter(f"video/x-raw,format=I420,width={width},height={height},framerate={fps}/1")
-        out_sink = make("appsink", emit_signals=True, sync=False, max_buffers=8, drop=True)
+        out_sink = make("appsink", emit_signals=True, sync=False, max_buffers=8, drop=True, **{"async": False})
 
         silence = make("audiotestsrc", is_live=True, wave="silence")
         silence_caps = capsfilter("audio/x-raw,rate=48000,channels=2")
@@ -209,8 +220,8 @@ class Engine(QObject):
 
         for element in (
             *background_chain, *mixer_chain[1:], comp, tee,
-            preview_queue, preview_rate, preview_scale, preview_convert, preview_caps, preview_sink,
-            out_queue, out_convert, out_caps, out_sink,
+            preview_queue, preview_valve, preview_rate, preview_scale, preview_convert, preview_caps, preview_sink,
+            out_queue, out_valve, out_convert, out_caps, out_sink,
             silence, silence_caps, amix, mix_caps, mix_convert, audio_caps, audio_sink,
         ):
             pipeline.add(element)
@@ -220,9 +231,11 @@ class Engine(QObject):
         background_chain[-1].get_static_pad("src").link(background_pad)
         background_pad.set_property("zorder", 0)
         link_many(*mixer_chain, tee)
-        link_many(tee, preview_queue, preview_rate, preview_scale, preview_convert, preview_caps, preview_sink)
+        tee.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, self._count_frame)
+        link_many(tee, preview_queue, preview_valve, preview_rate, preview_scale, preview_convert, preview_caps,
+                  preview_sink)
         preview_queue.get_static_pad("src").add_probe(Gst.PadProbeType.EVENT_UPSTREAM, self._keep_mixer_caps)
-        link_many(tee, out_queue, out_convert, out_caps, out_sink)
+        link_many(tee, out_queue, out_valve, out_convert, out_caps, out_sink)
         link_many(silence, silence_caps, amix, mix_caps, mix_convert, audio_caps, audio_sink)
 
         preview_sink.connect("new-sample", self._on_preview)
@@ -237,6 +250,23 @@ class Engine(QObject):
         self.comp = comp
         self.amix = amix
         self.preview_caps = preview_caps
+        self.preview_valve = preview_valve
+        self.out_valve = out_valve
+
+    def _count_frame(self, _pad, _info):
+        self.frames += 1
+        return Gst.PadProbeReturn.OK
+
+    def set_preview_enabled(self, enabled):
+        self.preview_enabled = bool(enabled)
+        if self.preview_valve is not None:
+            self.preview_valve.set_property("drop", not self.preview_enabled)
+
+    def _update_out_valve(self):
+        with self.lock:
+            idle = not self.outputs
+        if self.out_valve is not None:
+            self.out_valve.set_property("drop", idle)
 
     def _keep_mixer_caps(self, _pad, info):
         event = info.get_event()
@@ -265,7 +295,6 @@ class Engine(QObject):
     def _on_video_out(self, sink):
         sample = sink.emit("pull-sample")
         if sample is not None:
-            self.frames += 1
             with self.lock:
                 outputs = list(self.outputs)
             for output in outputs:

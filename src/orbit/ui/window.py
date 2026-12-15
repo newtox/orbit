@@ -107,6 +107,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowTitle(APP_TITLE)
         self.resize(1500, 940)
         self.engine = Engine(cfg, self)
+        self.engine.preview_enabled = bool(cfg.get("preview", True))
         self.outputs = {"record": None, "stream": None}
         self.updating = False
         self.restart_command = None
@@ -137,6 +138,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._add_browser_dock(entry)
         self._build_menu()
         self._source_shortcuts()
+        if not self.cfg.get("preview", True):
+            self._set_preview_enabled(False, save=False)
         self._build_statusbar()
         self._restore_window()
         self._apply_dock_limits()
@@ -543,6 +546,10 @@ class MainWindow(QtWidgets.QMainWindow):
             action.triggered.connect(lambda _c=False, c=code: self.set_language(c))
             lang_group.addAction(action)
         view.addSeparator()
+        self.preview_action = view.addAction(tr("Show preview"))
+        self.preview_action.setCheckable(True)
+        self.preview_action.setChecked(bool(self.cfg.get("preview", True)))
+        self.preview_action.toggled.connect(self._set_preview_enabled)
         self.mixer_layout_action = view.addAction(tr("Horizontal audio mixer"))
         self.mixer_layout_action.setCheckable(True)
         self.mixer_layout_action.setChecked(bool(self.cfg["mixer"].get("horizontal")))
@@ -651,6 +658,18 @@ class MainWindow(QtWidgets.QMainWindow):
             strip.renamed.connect(self._rename_audio)
             strip.colorChanged.connect(self._color_audio)
             strip.moveRequested.connect(self._move_audio)
+
+    def _set_preview_enabled(self, enabled, save=True):
+        self.cfg["preview"] = bool(enabled)
+        self.engine.set_preview_enabled(enabled)
+        self.preview.disabled_text = "" if enabled else tr("Preview is off to save resources. "
+                                                           "Streaming and recording keep running.\n"
+                                                           "View → Show preview turns it back on.")
+        if not enabled:
+            self.preview.image = None
+        self.preview.update()
+        if save:
+            self.schedule_save()
 
     def _set_mixer_horizontal(self, horizontal):
         self.cfg["mixer"]["horizontal"] = bool(horizontal)

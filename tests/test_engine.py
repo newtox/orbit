@@ -96,3 +96,28 @@ def test_rotation_and_restart(app, engine):
     engine.restart()
     assert wait_for(app, lambda: branches(engine) == {"box": ["a", "b"]})
     assert engine.errors == []
+
+
+def test_output_branch_only_runs_with_outputs(app, engine):
+    class Output:
+        def __init__(self):
+            self.frames = 0
+
+        def push_video(self, _sample):
+            self.frames += 1
+
+        def push_audio(self, _sample):
+            pass
+
+    start = engine.frames
+    output = Output()
+    pump(app, 0.6)
+    assert engine.frames - start > 5
+    assert output.frames == 0
+    engine.add_output(output)
+    assert wait_for(app, lambda: output.frames > 5)
+    engine.remove_output(output)
+    engine.set_preview_enabled(False)
+    start = engine.frames
+    pump(app, 0.5)
+    assert engine.frames - start > 5

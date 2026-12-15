@@ -35,6 +35,8 @@ DEFAULTS = {
     "mixer": {"horizontal": False},
     "docks_locked": False,
     "browser_docks": [],
+    "preview": True,
+    "browser_gpu": True,
     "updates": {"check": True, "skipped": ""},
     "sources": [],
     "scenes": [{"name": "Scene 1", "items": []}],
