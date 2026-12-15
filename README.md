@@ -130,6 +130,14 @@ The AppImage checks GitHub for a new release a few seconds after it starts. If t
 - **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel.
 - **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`).
 
+### Backups
+
+- *File → Export scenes …* saves all scenes and sources to a JSON file, without stream keys or other settings
+- *File → Import scenes …* either replaces your scenes or adds the imported ones next to them
+- Orbit backs up its configuration on every start and before every import (the last 20 are kept). *File → Restore backup* lists them with date and time
+
+Images and other files are referenced by their path, so they have to exist on the computer you import on.
+
 ### Keyboard shortcuts
 
 In the source list and the preview: `F2` rename, `Del` remove from the scene, `Ctrl+C` copy, `Ctrl+V` paste as reference, `Ctrl+Shift+V` paste as copy, `Ctrl+E` edit transform, arrow keys move (with `Shift` in steps of 10). In the scene list: `F2` rename, `Del` remove.

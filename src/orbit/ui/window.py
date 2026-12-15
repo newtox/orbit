@@ -494,6 +494,12 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.clear()
         file_menu = bar.addMenu(tr("&File"))
         self._mark(file_menu.addAction(tr("Show recordings"), self._show_recordings), "folder")
+        file_menu.addSeparator()
+        file_menu.addAction(tr("Export scenes …"), self._export_scenes)
+        file_menu.addAction(tr("Import scenes …"), lambda: self._import_scenes())
+        self.backup_menu = file_menu.addMenu(tr("Restore backup"))
+        self.backup_menu.aboutToShow.connect(self._fill_backup_menu)
+        file_menu.addSeparator()
         self._mark(file_menu.addAction(tr("Settings"), self._open_settings), "settings")
         hotkeys = file_menu.addMenu(tr("Global shortcuts"))
         self._mark(hotkeys.menuAction(), "keyboard")
@@ -1381,6 +1387,87 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QMessageBox.critical(self, APP_TITLE, str(exc))
             self.preview._request_size()
             self.preview.update()
+
+    def _export_scenes(self):
+        default = Path.home() / f"Orbit-{tr('Scenes')}-{time.strftime('%Y-%m-%d')}.json"
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, tr("Export scenes …"), str(default),
+                                                        tr("Orbit scenes (*.json)"))
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            config.export_scenes(self.cfg, path)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self, tr("Export scenes …"), str(exc))
+            return
+        self.statusBar().showMessage(tr("Scenes exported to {path}", path=path), 6000)
+
+    def _fill_backup_menu(self):
+        self.backup_menu.clear()
+        backups = config.list_backups()
+        reasons = {"start": tr("start"), "import": tr("before import")}
+        for path in backups:
+            parts = path.stem.split("_")
+            reason = reasons.get(parts[3].split("-")[0], "") if len(parts) > 3 else ""
+            stamp = time.strftime("%d.%m.%Y %H:%M:%S", time.localtime(path.stat().st_mtime))
+            label = f"{stamp} · {reason}" if reason else stamp
+            self.backup_menu.addAction(label, lambda p=path, t=label: self._import_scenes(p, t))
+        if not backups:
+            self.backup_menu.addAction(tr("No backups yet")).setEnabled(False)
+        self.backup_menu.addSeparator()
+        self.backup_menu.addAction(tr("Open backup folder"), self._open_backups)
+
+    def _open_backups(self):
+        config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(config.BACKUP_DIR)))
+
+    def _import_scenes(self, path=None, title=None):
+        if path is None:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Import scenes …"), str(Path.home()),
+                                                            tr("Orbit scenes (*.json)"))
+            if not path:
+                return
+        try:
+            collection = config.read_scenes(path)
+        except ValueError:
+            QtWidgets.QMessageBox.warning(self, tr("Import scenes …"), tr("This file contains no Orbit scenes."))
+            return
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle(tr("Restore backup") if title else tr("Import scenes …"))
+        box.setIcon(QtWidgets.QMessageBox.Icon.Question)
+        box.setText(tr("{scenes} scenes with {sources} sources", scenes=len(collection["scenes"]),
+                       sources=len(collection["sources"])) + (f" · {title}" if title else ""))
+        box.setInformativeText(tr("Replace your current scenes or add these scenes to them? "
+                                  "Your current state is backed up first."))
+        replace = box.addButton(tr("Replace scenes"), QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+        add = box.addButton(tr("Add scenes"), QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Cancel"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(add)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked not in (replace, add):
+            return
+        self.save_now()
+        config.backup("import")
+        if clicked is replace:
+            for source_id in [source["id"] for source in self.cfg["sources"]]:
+                self.engine.remove_source(source_id)
+            config.replace_scenes(self.cfg, collection)
+            sources = self.cfg["sources"]
+        else:
+            known = {source["id"] for source in self.cfg["sources"]}
+            config.merge_scenes(self.cfg, collection)
+            sources = [source for source in self.cfg["sources"] if source["id"] not in known]
+        for source in sources:
+            self.engine.sync_source(source["id"])
+        self.engine.apply_layout()
+        self.updating = True
+        self.refresh_scenes()
+        self.updating = False
+        self.refresh_sources()
+        self.save_now()
+        self.statusBar().showMessage(tr("Scenes imported"), 5000)
 
     def _show_recordings(self):
         folder = Path(self.cfg["recording"]["path"]).expanduser()

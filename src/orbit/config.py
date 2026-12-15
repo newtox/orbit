@@ -2,6 +2,7 @@ import copy
 import json
 import math
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -156,3 +157,100 @@ def save(cfg):
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(cfg, handle, indent=2, ensure_ascii=False)
     os.replace(tmp, CONFIG_FILE)
+
+
+BACKUP_DIR = CONFIG_DIR / "backups"
+BACKUP_KEEP = 20
+EXPORT_FORMAT = "orbit-scenes"
+
+
+def backup(reason="start"):
+    if not CONFIG_FILE.exists():
+        return None
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    target = BACKUP_DIR / f"config_{stamp}_{reason}.json"
+    counter = 1
+    while target.exists():
+        counter += 1
+        target = BACKUP_DIR / f"config_{stamp}_{reason}-{counter}.json"
+    data = CONFIG_FILE.read_bytes()
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    for old in list_backups()[BACKUP_KEEP:]:
+        old.unlink(missing_ok=True)
+    return target
+
+
+def list_backups():
+    if not BACKUP_DIR.is_dir():
+        return []
+    return sorted(BACKUP_DIR.glob("config_*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+
+
+def scene_collection(cfg):
+    sources = copy.deepcopy(cfg["sources"])
+    for source in sources:
+        source.get("settings", {}).pop("restore_token", None)
+    return {
+        "format": EXPORT_FORMAT,
+        "version": 1,
+        "canvas": [cfg["video"]["width"], cfg["video"]["height"]],
+        "current_scene": cfg["current_scene"],
+        "sources": sources,
+        "scenes": copy.deepcopy(cfg["scenes"]),
+    }
+
+
+def export_scenes(cfg, path):
+    Path(path).write_text(json.dumps(scene_collection(cfg), indent=2, ensure_ascii=False), "utf-8")
+
+
+def read_scenes(path):
+    try:
+        data = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(str(exc)) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("scenes"), list) or not data["scenes"]:
+        raise ValueError("no scenes")
+    loaded = normalize(merge(DEFAULTS, migrate({key: data[key] for key in ("scenes", "sources", "current_scene")
+                                                if key in data})))
+    return {"sources": loaded["sources"], "scenes": loaded["scenes"], "current_scene": loaded["current_scene"]}
+
+
+def merge_scenes(cfg, collection):
+    taken_sources = {source["id"] for source in cfg["sources"]}
+    taken_items = {item["id"] for scene in cfg["scenes"] for item in scene["items"]}
+    names = {scene["name"] for scene in cfg["scenes"]}
+    mapping = {}
+    for source in collection["sources"]:
+        source = copy.deepcopy(source)
+        if source["id"] in taken_sources:
+            mapping[source["id"]] = new_id()
+            source["id"] = mapping[source["id"]]
+        taken_sources.add(source["id"])
+        cfg["sources"].append(source)
+    added = []
+    for scene in collection["scenes"]:
+        scene = copy.deepcopy(scene)
+        name, counter = scene["name"], 1
+        while name in names:
+            counter += 1
+            name = f"{scene['name']} ({counter})"
+        scene["name"] = name
+        names.add(name)
+        for item in scene["items"]:
+            item["source"] = mapping.get(item["source"], item["source"])
+            if item["id"] in taken_items:
+                item["id"] = new_id()
+            taken_items.add(item["id"])
+        cfg["scenes"].append(scene)
+        added.append(scene)
+    return added
+
+
+def replace_scenes(cfg, collection):
+    cfg["sources"] = copy.deepcopy(collection["sources"])
+    cfg["scenes"] = copy.deepcopy(collection["scenes"])
+    cfg["current_scene"] = min(max(0, int(collection.get("current_scene", 0))), len(cfg["scenes"]) - 1)

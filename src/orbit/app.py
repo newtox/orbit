@@ -90,6 +90,8 @@ def run(argv):
     install_glib_pump(app)
 
     first_start = not CONFIG_FILE.exists()
+    if not first_start:
+        config.backup("start")
     cfg = config.load()
     if first_start:
         cfg["scenes"][0]["name"] = tr("Scene {n}", n=1)
