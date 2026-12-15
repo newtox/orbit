@@ -41,6 +41,9 @@ def check():
     lines.append(tr("Video encoders: {list}", list=", ".join(video) if video else tr("none")))
     aac = [name for name in encoders.AAC_ENCODERS if has(name)]
     lines.append(tr("AAC encoders: {list}", list=", ".join(aac) if aac else tr("none")))
+    from .gst import fallback_loaded
+    if fallback_loaded:
+        lines.append(tr("Bundled plugins in use: {list}", list=", ".join(fallback_loaded)))
     missing = [name for name in REQUIRED if not has(name)]
     for name, package in OPTIONAL.items():
         if not has(name):

@@ -101,6 +101,34 @@ if [ ! -x "$QT/libexec/QtWebEngineProcess" ] || broken "$QT/libexec/QtWebEngineP
     exit 1
 fi
 
+bundle_gst_fallback() {
+    local target="$APPDIR/opt/gst-fallback"
+    local work="$BUILD/gst-fallback"
+    if ! command -v apt-get >/dev/null || ! command -v dpkg-deb >/dev/null || ! command -v patchelf >/dev/null; then
+        echo "Skipping GStreamer fallback plugins (needs apt-get, dpkg-deb and patchelf)"
+        return
+    fi
+    rm -rf "$work"
+    mkdir -p "$work/debs" "$work/root" "$target/lib"
+    (cd "$work/debs" && apt-get download gstreamer1.0-plugins-bad gstreamer1.0-plugins-good \
+        libgstreamer-plugins-bad1.0-0 libopenh264-7 libvo-aacenc0 libva2 libva-drm2 libgudev-1.0-0)
+    for deb in "$work"/debs/*.deb; do
+        dpkg-deb -x "$deb" "$work/root"
+    done
+    local libdir="$work/root/usr/lib/x86_64-linux-gnu"
+    for plugin in openh264 va voaacenc videoparsersbad rtmp2 flv isomp4 matroska audioparsers; do
+        install -m644 "$libdir/gstreamer-1.0/libgst$plugin.so" "$target/"
+        patchelf --set-rpath '$ORIGIN/lib' "$target/libgst$plugin.so"
+    done
+    for lib in libgstcodecparsers-1.0.so.0 libgstcodecs-1.0.so.0 libgstva-1.0.so.0 libopenh264.so.7 \
+               libvo-aacenc.so.0 libva.so.2 libva-drm.so.2 libgudev-1.0.so.0; do
+        install -m644 "$(readlink -f "$libdir/$lib")" "$target/lib/$lib"
+        patchelf --set-rpath '$ORIGIN' "$target/lib/$lib"
+    done
+}
+
+bundle_gst_fallback
+
 ln -sfn de.newtox.Orbit.png "$APPDIR/.DirIcon"
 for wrapper in "$APPDIR"/usr/bin/python*; do
     if [ -f "$wrapper" ] && head -c 2 "$wrapper" | grep -q '#!'; then

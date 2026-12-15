@@ -1,3 +1,5 @@
+import os
+
 import gi
 
 from .i18n import tr
@@ -35,6 +37,51 @@ def init():
         Gst.init(None)
     except TypeError:
         Gst.init([])
+    load_fallback()
+
+
+FALLBACK_PLUGINS = {
+    "openh264enc": "libgstopenh264.so",
+    "vah264enc": "libgstva.so",
+    "voaacenc": "libgstvoaacenc.so",
+    "h264parse": "libgstvideoparsersbad.so",
+    "rtmp2sink": "libgstrtmp2.so",
+    "flvmux": "libgstflv.so",
+    "mp4mux": "libgstisomp4.so",
+    "matroskamux": "libgstmatroska.so",
+    "aacparse": "libgstaudioparsers.so",
+}
+LIBVA_PATHS = "/usr/lib/dri:/usr/lib64/dri:/usr/lib/x86_64-linux-gnu/dri"
+fallback_loaded = []
+
+
+def fallback_dir():
+    path = os.environ.get("ORBIT_GST_FALLBACK")
+    if not path and os.environ.get("APPDIR"):
+        path = os.path.join(os.environ["APPDIR"], "opt", "gst-fallback")
+    return path if path and os.path.isdir(path) else ""
+
+
+def load_fallback():
+    folder = fallback_dir()
+    if not folder:
+        return []
+    registry = Gst.Registry.get()
+    for element, filename in FALLBACK_PLUGINS.items():
+        if Gst.ElementFactory.find(element) is not None or filename in fallback_loaded:
+            continue
+        path = os.path.join(folder, filename)
+        if not os.path.isfile(path):
+            continue
+        if filename == "libgstva.so":
+            os.environ.setdefault("LIBVA_DRIVERS_PATH", LIBVA_PATHS)
+        try:
+            plugin = Gst.Plugin.load_file(path)
+        except GLib.Error:
+            continue
+        registry.add_plugin(plugin)
+        fallback_loaded.append(filename)
+    return fallback_loaded
 
 
 def make(factory, name=None, **props):

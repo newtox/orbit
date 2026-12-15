@@ -42,6 +42,7 @@
   "Browser sources need QtWebEngine (python3-pyside6 with WebEngine).": "Browserquellen brauchen QtWebEngine (python3-pyside6 mit WebEngine).",
   "Browser sources: available": "Browserquellen: verfügbar",
   "Browser sources: unavailable (QtWebEngine missing)": "Browserquellen: nicht verfügbar (QtWebEngine fehlt)",
+  "Bundled plugins in use: {list}": "Mitgelieferte Plugins in Benutzung: {list}",
   "CPU": "CPU",
   "CPU: {value} %": "CPU: {value} %",
   "CSS": "CSS",
