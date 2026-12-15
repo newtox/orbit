@@ -26,7 +26,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **Global shortcuts** that work on Wayland through the desktop portal: start/stop streaming and recording, mute microphone or desktop audio, switch to scene 1–9
 - **Scene transitions**: cut, fade, fade to black and slide with adjustable duration
 - **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks such as TuxMeeter or Soundpad_Linux) or any **input device** (microphones), as many as you like, for a whole output, an input or a single application (Spotify, Discord, a game …), which keeps playing on its own output as usual. Click an empty spot to add a device, click a name to rename it, give every channel its own color and switch between vertical and horizontal layout (*View → Horizontal audio mixer*)
-- **Recording** as MKV (crash-safe) or fragmented MP4
+- **Recording** as MKV (crash-safe) or MP4 (written in fragments while recording, turned into a regular MP4 that seeks well everywhere once the recording ends)
 - **Streaming** via RTMP with presets for Twitch and YouTube
 - **Hardware encoding** picked automatically: NVENC, VA-API (AMD/Intel), otherwise x264/OpenH264
 - Status bar with live/recording timer, CPU usage and frame rate

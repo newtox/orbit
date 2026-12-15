@@ -1,3 +1,4 @@
+import os
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +31,8 @@ class Output(QObject):
         self.audio_caps = False
         self.path = None
         self.started_at = None
+        self.fragmented = False
+        self.completed = False
 
     def _target(self):
         if self.kind == "record":
@@ -40,6 +43,7 @@ class Output(QObject):
             stamp = datetime.now().strftime("%Y-%m-%d %H-%M-%S")
             self.path = str(folder / f"{stamp}.{fmt}")
             if fmt == "mp4":
+                self.fragmented = True
                 mux = make("mp4mux", fragment_duration=1000)
                 pads = ("video_%u", "audio_%u")
             else:
@@ -163,6 +167,7 @@ class Output(QObject):
         QTimer.singleShot(15000, self._finish)
 
     def stop_blocking(self, timeout=8):
+        self.fragmented = False
         self.stop()
         if self.pipeline is not None:
             self.pipeline.get_bus().timed_pop_filtered(
@@ -172,6 +177,7 @@ class Output(QObject):
 
     def _on_message(self, _bus, message):
         if message.type == Gst.MessageType.EOS:
+            self.completed = True
             self._finish()
         elif message.type == Gst.MessageType.ERROR:
             err, _debug = message.parse_error()
@@ -192,4 +198,57 @@ class Output(QObject):
         if self.pipeline is None:
             return
         self._teardown()
+        if self.fragmented and self.completed and self.path:
+            threading.Thread(target=remux_mp4, args=(self.path,), daemon=True).start()
         self.finished.emit()
+
+
+def remux_mp4(path, timeout=600):
+    folder, name = os.path.split(path)
+    temp = os.path.join(folder, f".{name}.remux")
+    pipeline = Gst.Pipeline.new("remux")
+    try:
+        source = make("filesrc", location=path)
+        demux = make("qtdemux")
+        mux = make("mp4mux", faststart=True)
+        sink = make("filesink", location=temp)
+    except PipelineError:
+        return False
+    for element in (source, demux, mux, sink):
+        pipeline.add(element)
+    if not source.link(demux) or not mux.link(sink):
+        return False
+
+    def on_pad(_demux, pad):
+        name = pad.get_name()
+        template = "video_%u" if name.startswith("video") else "audio_%u" if name.startswith("audio") else None
+        if template is None:
+            return
+        queue = make("queue", max_size_buffers=0, max_size_bytes=0, max_size_time=0)
+        pipeline.add(queue)
+        queue.sync_state_with_parent()
+        target = request_pad(mux, template)
+        if target is not None and pad.link(queue.get_static_pad("sink")) == Gst.PadLinkReturn.OK:
+            queue.get_static_pad("src").link(target)
+
+    demux.connect("pad-added", on_pad)
+    ok = False
+    try:
+        if pipeline.set_state(Gst.State.PLAYING) != Gst.StateChangeReturn.FAILURE:
+            message = pipeline.get_bus().timed_pop_filtered(
+                timeout * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR
+            )
+            ok = message is not None and message.type == Gst.MessageType.EOS
+    finally:
+        pipeline.set_state(Gst.State.NULL)
+    try:
+        if ok and os.path.getsize(temp) > 0:
+            os.replace(temp, path)
+            return True
+    except OSError:
+        pass
+    try:
+        os.remove(temp)
+    except OSError:
+        pass
+    return False
