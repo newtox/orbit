@@ -1,3 +1,7 @@
+import pytest
+
+pytest.importorskip("gi")
+
 from orbit import gst
 
 
