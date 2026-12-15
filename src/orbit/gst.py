@@ -43,6 +43,7 @@ def init():
 FALLBACK_PLUGINS = {
     "openh264enc": "libgstopenh264.so",
     "vah264enc": "libgstva.so",
+    "vaapih264enc": "libgstvaapi.so",
     "voaacenc": "libgstvoaacenc.so",
     "h264parse": "libgstvideoparsersbad.so",
     "rtmp2sink": "libgstrtmp2.so",
@@ -51,8 +52,9 @@ FALLBACK_PLUGINS = {
     "matroskamux": "libgstmatroska.so",
     "aacparse": "libgstaudioparsers.so",
 }
-LIBVA_PATHS = "/usr/lib/dri:/usr/lib64/dri:/usr/lib/x86_64-linux-gnu/dri"
+FALLBACK_SETS = ((24, "1.24"), (20, "1.20"))
 fallback_loaded = []
+fallback_errors = []
 
 
 def fallback_dir():
@@ -62,9 +64,27 @@ def fallback_dir():
     return path if path and os.path.isdir(path) else ""
 
 
+def fallback_set(folder, version=None):
+    major, minor = (version or Gst.version())[:2]
+    subdirs = [name for _minor, name in FALLBACK_SETS if os.path.isdir(os.path.join(folder, name))]
+    if not subdirs:
+        return folder
+    if major != 1:
+        return ""
+    for needed, name in FALLBACK_SETS:
+        if minor >= needed and name in subdirs:
+            return os.path.join(folder, name)
+    return ""
+
+
 def load_fallback():
     folder = fallback_dir()
     if not folder:
+        return []
+    folder = fallback_set(folder)
+    if not folder:
+        version = ".".join(str(n) for n in Gst.version()[:3])
+        fallback_errors.append(("GStreamer", f"{version} is too old for the bundled plugins (needs 1.20)"))
         return []
     registry = Gst.Registry.get()
     for element, filename in FALLBACK_PLUGINS.items():
@@ -73,11 +93,10 @@ def load_fallback():
         path = os.path.join(folder, filename)
         if not os.path.isfile(path):
             continue
-        if filename == "libgstva.so":
-            os.environ.setdefault("LIBVA_DRIVERS_PATH", LIBVA_PATHS)
         try:
             plugin = Gst.Plugin.load_file(path)
-        except GLib.Error:
+        except GLib.Error as exc:
+            fallback_errors.append((filename, exc.message))
             continue
         registry.add_plugin(plugin)
         fallback_loaded.append(filename)

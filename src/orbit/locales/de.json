@@ -357,5 +357,6 @@
   "{name} (copy)": "{name} (Kopie)",
   "{name} (unavailable)": "{name} (nicht verfügbar)",
   "{scenes} scenes with {sources} sources": "{scenes} Szenen mit {sources} Quellen",
-  "{what} stopped: {error}": "{what} abgebrochen: {error}"
+  "{what} stopped: {error}": "{what} abgebrochen: {error}",
+  "Bundled plugin {name} failed: {error}": "Mitgeliefertes Plugin {name} fehlgeschlagen: {error}"
 }

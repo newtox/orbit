@@ -101,30 +101,61 @@ if [ ! -x "$QT/libexec/QtWebEngineProcess" ] || broken "$QT/libexec/QtWebEngineP
     exit 1
 fi
 
-bundle_gst_fallback() {
-    local target="$APPDIR/opt/gst-fallback"
-    local work="$BUILD/gst-fallback"
-    if ! command -v apt-get >/dev/null || ! command -v dpkg-deb >/dev/null || ! command -v patchelf >/dev/null; then
-        echo "Skipping GStreamer fallback plugins (needs apt-get, dpkg-deb and patchelf)"
-        return
-    fi
+fetch_debs() {
+    local release="$1" dest="$2"
+    shift 2
+    local apt="$BUILD/apt-$release"
+    mkdir -p "$apt/lists/partial" "$apt/cache/archives/partial" "$apt/etc/apt.conf.d" "$apt/etc/preferences.d" "$dest"
+    cat > "$apt/etc/sources.list" <<EOS
+deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu $release main universe multiverse
+deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu $release-updates main universe multiverse
+deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu $release-security main universe multiverse
+EOS
+    local opts=(-o "Dir::Etc=$apt/etc" -o "Dir::Etc::sourcelist=$apt/etc/sources.list" -o "Dir::Etc::sourceparts=-"
+                -o "Dir::State::Lists=$apt/lists" -o "Dir::Cache=$apt/cache" -o "Dir::State::status=/dev/null"
+                -o "APT::Architecture=amd64" -o "Debug::NoLocking=1")
+    apt-get "${opts[@]}" update -qq
+    (cd "$dest" && apt-get "${opts[@]}" download "$@")
+}
+
+bundle_set() {
+    local release="$1" target="$2" plugins="$3" libs="$4"
+    shift 4
+    local work="$BUILD/gst-fallback/$release"
     rm -rf "$work"
-    mkdir -p "$work/debs" "$work/root" "$target/lib"
-    (cd "$work/debs" && apt-get download gstreamer1.0-plugins-bad gstreamer1.0-plugins-good \
-        libgstreamer-plugins-bad1.0-0 libopenh264-7 libvo-aacenc0 libva2 libva-drm2 libgudev-1.0-0)
+    mkdir -p "$work/root" "$target/lib"
+    fetch_debs "$release" "$work/debs" "$@"
     for deb in "$work"/debs/*.deb; do
         dpkg-deb -x "$deb" "$work/root"
     done
     local libdir="$work/root/usr/lib/x86_64-linux-gnu"
-    for plugin in openh264 va voaacenc videoparsersbad rtmp2 flv isomp4 matroska audioparsers; do
+    for plugin in $plugins; do
         install -m644 "$libdir/gstreamer-1.0/libgst$plugin.so" "$target/"
         patchelf --set-rpath '$ORIGIN/lib' "$target/libgst$plugin.so"
     done
-    for lib in libgstcodecparsers-1.0.so.0 libgstcodecs-1.0.so.0 libgstva-1.0.so.0 libopenh264.so.7 \
-               libvo-aacenc.so.0 libva.so.2 libva-drm.so.2 libgudev-1.0.so.0; do
+    for lib in $libs; do
         install -m644 "$(readlink -f "$libdir/$lib")" "$target/lib/$lib"
         patchelf --set-rpath '$ORIGIN' "$target/lib/$lib"
     done
+}
+
+bundle_gst_fallback() {
+    local target="$APPDIR/opt/gst-fallback"
+    if ! command -v apt-get >/dev/null || ! command -v dpkg-deb >/dev/null || ! command -v patchelf >/dev/null; then
+        echo "Skipping GStreamer fallback plugins (needs apt-get, dpkg-deb and patchelf)"
+        return
+    fi
+    rm -rf "$target"
+    bundle_set noble "$target/1.24" \
+        "openh264 va voaacenc videoparsersbad rtmp2 flv isomp4 matroska audioparsers" \
+        "libgstcodecparsers-1.0.so.0 libgstcodecs-1.0.so.0 libgstva-1.0.so.0 libopenh264.so.7 libvo-aacenc.so.0 libgudev-1.0.so.0" \
+        gstreamer1.0-plugins-bad gstreamer1.0-plugins-good libgstreamer-plugins-bad1.0-0 libopenh264-7 \
+        libvo-aacenc0 libgudev-1.0-0
+    bundle_set jammy "$target/1.20" \
+        "openh264 vaapi voaacenc videoparsersbad rtmp2 flv isomp4 matroska audioparsers" \
+        "libgstcodecparsers-1.0.so.0 libopenh264.so.6 libvo-aacenc.so.0" \
+        gstreamer1.0-plugins-bad gstreamer1.0-plugins-good gstreamer1.0-vaapi libgstreamer-plugins-bad1.0-0 \
+        libopenh264-6 libvo-aacenc0
 }
 
 bundle_gst_fallback
