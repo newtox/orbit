@@ -100,7 +100,7 @@ def pipewire_bin(sid, fd, node_id):
     source = make("pipewiresrc", fd=fd, path=str(node_id), do_timestamp=True, always_copy=True,
                   keepalive_time=1000)
     convert, queue = _tail()
-    return _linear(sid, [source, convert, queue])
+    return _linear(sid, [source, capsfilter("video/x-raw"), convert, queue])
 
 
 def appsrc_bin(sid, width, height, fps):
