@@ -44,6 +44,8 @@ class Output(QObject):
             self.path = str(folder / f"{stamp}.{fmt}")
             if fmt == "mp4":
                 self.fragmented = True
+                # Fragmented MP4 stays playable if Orbit crashes mid-recording;
+                # after a clean stop it is remuxed into a normal MP4 (see remux_mp4).
                 mux = make("mp4mux", fragment_duration=1000)
                 pads = ("video_%u", "audio_%u")
             else:
@@ -58,6 +60,7 @@ class Output(QObject):
             raise PipelineError(tr("No stream server set"))
         url = f"{server}/{key}" if key else server
         mux = make("flvmux", streamable=True)
+        # rtmp2sink is the newer element; the old librtmp-based rtmpsink needs "live=1" in the URL.
         if has("rtmp2sink"):
             sink = make("rtmp2sink", location=url, sync=False)
         else:
@@ -164,6 +167,7 @@ class Output(QObject):
             return
         self.video_src.emit("end-of-stream")
         self.audio_src.emit("end-of-stream")
+        # Safety net in case end-of-stream never arrives at the muxer.
         QTimer.singleShot(15000, self._finish)
 
     def stop_now(self, timeout=8):

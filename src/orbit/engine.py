@@ -378,6 +378,8 @@ class Engine(QObject):
         if self.out_valve is not None:
             self.out_valve.set_property("drop", idle)
 
+    # Resizing the preview changes only the preview caps. Its RECONFIGURE event must not reach
+    # the mixer, otherwise the whole canvas renegotiates and the stream/recording is disturbed.
     def _keep_mixer_caps(self, _pad, info):
         event = info.get_event()
         if event is not None and event.type == Gst.EventType.RECONFIGURE:
