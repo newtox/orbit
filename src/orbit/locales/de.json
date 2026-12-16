@@ -358,5 +358,8 @@
   "{name} (unavailable)": "{name} (nicht verfügbar)",
   "{scenes} scenes with {sources} sources": "{scenes} Szenen mit {sources} Quellen",
   "{what} stopped: {error}": "{what} abgebrochen: {error}",
-  "Bundled plugin {name} failed: {error}": "Mitgeliefertes Plugin {name} fehlgeschlagen: {error}"
+  "Bundled plugin {name} failed: {error}": "Mitgeliefertes Plugin {name} fehlgeschlagen: {error}",
+  "Audio “{name}” is connected again": "Audio „{name}“ ist wieder verbunden",
+  "audio arrives {ms} ms late, resynchronising": "Ton kommt {ms} ms zu spät an, wird neu synchronisiert",
+  "no audio data arrives any more, reconnecting": "es kommen keine Audiodaten mehr an, verbinde neu"
 }

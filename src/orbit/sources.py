@@ -297,7 +297,8 @@ def audio_bin(channel, app_sink=None):
     volume.set_property("mute", bool(channel.get("muted")))
     level = make("level", f"level-{channel['id']}", interval=50_000_000, post_messages=True)
     gate = make("volume", f"gate-{channel['id']}")
-    queue = make("queue", leaky="downstream", max_size_buffers=0, max_size_bytes=0, max_size_time=300_000_000)
+    queue = make("queue", f"aq-{channel['id']}", leaky="downstream", max_size_buffers=0, max_size_bytes=0,
+                 max_size_time=300_000_000)
     elements = [source, convert, resample, caps, volume, level, gate, queue]
     bin_ = Gst.Bin.new(f"audio-{channel['id']}")
     for element in elements:

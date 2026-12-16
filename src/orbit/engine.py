@@ -1,3 +1,4 @@
+import array
 import os
 import re
 import threading
@@ -12,6 +13,93 @@ from .constants import PREVIEW_FPS
 from .gst import GLib, Gst, PipelineError, capsfilter, link_many, make, request_pad, set_prop
 from .i18n import tr
 from .portal import MONITOR, WINDOW, ScreenCastRequest
+
+AUDIO_RETRY_MIN = 2.0
+AUDIO_RETRY_MAX = 10.0
+AUDIO_REBUILD_GAP = 10.0
+AUDIO_SILENT_AFTER = 3.0
+AUDIO_LATE_LIMIT = 0.5
+AUDIO_LATE_FOR = 2.0
+_SAMPLE_FORMATS = {"S16LE": ("h", 32768.0), "S32LE": ("i", 2147483648.0), "F32LE": ("f", 1.0), "F64LE": ("d", 1.0)}
+
+
+class AudioMonitor:
+    def __init__(self, engine):
+        self.engine = engine
+        self.created = time.monotonic()
+        self.last_buffer = None
+        self.peak = None
+        self.peak_at = 0.0
+        self.lateness = 0.0
+        self.late_since = None
+        self.count = 0
+        self.format = None
+
+    def on_level_buffer(self, pad, info):
+        self.count += 1
+        if self.count % 5:
+            return Gst.PadProbeReturn.OK
+        if self.format is None:
+            caps = pad.get_current_caps()
+            name = caps.get_structure(0).get_string("format") if caps is not None else None
+            self.format = _SAMPLE_FORMATS.get(name, False)
+        if not self.format:
+            return Gst.PadProbeReturn.OK
+        buffer = info.get_buffer()
+        ok, mapped = buffer.map(Gst.MapFlags.READ)
+        if not ok:
+            return Gst.PadProbeReturn.OK
+        try:
+            samples = array.array(self.format[0])
+            data = bytes(mapped.data)
+            samples.frombytes(data[:len(data) - len(data) % samples.itemsize])
+        finally:
+            buffer.unmap(mapped)
+        peak = max((abs(value) for value in samples), default=0) / self.format[1]
+        now = time.monotonic()
+        if self.peak is None or peak >= self.peak or now - self.peak_at > 1.0:
+            self.peak = peak
+            self.peak_at = now
+        return Gst.PadProbeReturn.OK
+
+    def on_mixer_buffer(self, pad, info):
+        now = time.monotonic()
+        self.last_buffer = now
+        pipeline = self.engine.pipeline
+        clock = pipeline.get_clock() if pipeline is not None else None
+        buffer = info.get_buffer()
+        if clock is None or buffer.pts == Gst.CLOCK_TIME_NONE:
+            return Gst.PadProbeReturn.OK
+        event = pad.get_sticky_event(Gst.EventType.SEGMENT, 0)
+        if event is None:
+            return Gst.PadProbeReturn.OK
+        running = event.parse_segment().to_running_time(Gst.Format.TIME, buffer.pts)
+        if running == Gst.CLOCK_TIME_NONE or running < 0:
+            return Gst.PadProbeReturn.OK
+        current = clock.get_time() - pipeline.get_base_time()
+        self.lateness = (current - running) / Gst.SECOND
+        if self.lateness > AUDIO_LATE_LIMIT:
+            if self.late_since is None:
+                self.late_since = now
+        else:
+            self.late_since = None
+        return Gst.PadProbeReturn.OK
+
+    def problem(self, now):
+        if now - self.created < AUDIO_SILENT_AFTER:
+            return None
+        if self.last_buffer is None or now - self.last_buffer > AUDIO_SILENT_AFTER:
+            return tr("no audio data arrives any more, reconnecting")
+        if self.late_since is not None and now - self.late_since > AUDIO_LATE_FOR:
+            return tr("audio arrives {ms} ms late, resynchronising", ms=int(self.lateness * 1000))
+        return None
+
+    def status(self):
+        now = time.monotonic()
+        age = None if self.last_buffer is None else now - self.last_buffer
+        peak = self.peak if self.peak is not None and now - self.peak_at < 3 else None
+        return {"connected": True, "age": age, "peak": peak, "late": self.lateness}
+
 
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:e[-+]?\d+)?")
 
@@ -42,6 +130,7 @@ class Engine(QObject):
     sourceSize = Signal(str, int, int)
     sourceFailed = Signal(str, str)
     audioFailed = Signal(str, str)
+    audioRecovered = Signal(str)
     tokenChanged = Signal(str)
     error = Signal(str)
     transitionFinished = Signal()
@@ -81,6 +170,12 @@ class Engine(QObject):
         self.transition_timer = QTimer(self)
         self.transition_timer.setInterval(16)
         self.transition_timer.timeout.connect(self._step_transition)
+        self.audio_wanted = {}
+        self.audio_monitors = {}
+        self.audio_retry = {}
+        self.audio_timer = QTimer(self)
+        self.audio_timer.setInterval(1000)
+        self.audio_timer.timeout.connect(self._supervise_audio)
 
     def gpu(self):
         return self.cfg["video"].get("renderer", "cpu") == "gpu" and not self.force_cpu
@@ -103,6 +198,7 @@ class Engine(QObject):
         self._populate()
 
     def _populate(self):
+        self.audio_timer.start()
         for channel in self.cfg["audio"]:
             self.add_audio(channel)
         for source in self.cfg["sources"]:
@@ -112,6 +208,10 @@ class Engine(QObject):
 
     def stop(self, close_portals=False):
         self._end_transition()
+        self.audio_timer.stop()
+        self.audio_wanted.clear()
+        self.audio_monitors.clear()
+        self.audio_retry.clear()
         for runtime in self.runtimes.values():
             if runtime.feed is not None:
                 runtime.feed.stop()
@@ -393,7 +493,7 @@ class Engine(QObject):
             self.apply_layout()
 
     def remove_source(self, sid):
-        if sid in self.audio and sid not in {channel["id"] for channel in self.cfg["audio"]}:
+        if (sid in self.audio or sid in self.audio_wanted) and sid not in {c["id"] for c in self.cfg["audio"]}:
             self.forget_audio(sid)
         self.sizes.pop(sid, None)
         portal = self.portals.pop(sid, None)
@@ -686,6 +786,7 @@ class Engine(QObject):
     def add_audio(self, channel):
         if self.pipeline is None:
             return
+        self.audio_wanted[channel["id"]] = channel
         device = channel.get("device", "")
         sink = None
         try:
@@ -709,13 +810,71 @@ class Engine(QObject):
         pad = request_pad(self.amix, "sink_%u")
         bin_.get_static_pad("src").link(pad)
         self.audio[channel["id"]] = (bin_, pad, volume, gate)
+        self._monitor_audio(channel["id"], bin_, volume)
         if channel["id"] not in {global_channel["id"] for global_channel in self.cfg["audio"]}:
             gate.set_property("volume", 0.0)
         if not bin_.sync_state_with_parent():
-            self.remove_audio(channel["id"])
+            self.remove_audio(channel["id"], keep=True)
             self._resume()
 
-    def remove_audio(self, cid):
+    def _monitor_audio(self, cid, bin_, volume):
+        monitor = AudioMonitor(self)
+        self.audio_monitors[cid] = monitor
+        volume.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, monitor.on_level_buffer)
+        queue = bin_.get_by_name(f"aq-{cid}")
+        if queue is not None:
+            queue.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, monitor.on_mixer_buffer)
+
+    def audio_status(self, cid):
+        monitor = self.audio_monitors.get(cid)
+        if cid not in self.audio or monitor is None:
+            return {"connected": False}
+        return monitor.status()
+
+    def _supervise_audio(self):
+        if self.pipeline is None:
+            return
+        now = time.monotonic()
+        for cid, channel in list(self.audio_wanted.items()):
+            if cid not in self.audio:
+                retry = self.audio_retry.get(cid)
+                if retry is None:
+                    self.audio_retry[cid] = (now + AUDIO_RETRY_MIN, AUDIO_RETRY_MIN)
+                    continue
+                due, delay = retry
+                if now < due:
+                    continue
+                self.add_audio(channel)
+                if cid in self.audio:
+                    self.audio_retry.pop(cid, None)
+                    self.apply_layout()
+                    self.audioRecovered.emit(cid)
+                else:
+                    delay = min(AUDIO_RETRY_MAX, delay * 2)
+                    self.audio_retry[cid] = (now + delay, delay)
+                continue
+            monitor = self.audio_monitors.get(cid)
+            if monitor is None:
+                continue
+            problem = monitor.problem(now)
+            if problem is None:
+                continue
+            if now - monitor.created < AUDIO_REBUILD_GAP:
+                continue
+            self.audioFailed.emit(cid, problem)
+            self.remove_audio(cid, keep=True)
+            self.add_audio(channel)
+            if cid in self.audio:
+                self.apply_layout()
+                self.audioRecovered.emit(cid)
+            else:
+                self.audio_retry[cid] = (now + AUDIO_RETRY_MIN, AUDIO_RETRY_MIN)
+
+    def remove_audio(self, cid, keep=False):
+        if not keep:
+            self.audio_wanted.pop(cid, None)
+            self.audio_retry.pop(cid, None)
+        self.audio_monitors.pop(cid, None)
         entry = self.audio.pop(cid, None)
         if entry is None:
             return
@@ -727,7 +886,7 @@ class Engine(QObject):
             self.amix.release_request_pad(pad)
 
     def rebuild_audio(self, channel):
-        self.remove_audio(channel["id"])
+        self.remove_audio(channel["id"], keep=True)
         self.add_audio(channel)
 
     def forget_audio(self, cid):
@@ -829,5 +988,5 @@ class Engine(QObject):
         return False
 
     def _drop_audio(self, cid):
-        self.remove_audio(cid)
+        self.remove_audio(cid, keep=True)
         return self._resume()

@@ -152,6 +152,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.engine.tokenChanged.connect(lambda _sid: self.schedule_save())
         self.engine.error.connect(lambda message: self.statusBar().showMessage(message, 10000))
         self.engine.audioFailed.connect(self._on_audio_failed)
+        self.engine.audioRecovered.connect(self._on_audio_recovered)
         self.engine.rendererFallback.connect(self._on_renderer_fallback)
         self.preview.selected.connect(self._select_in_list)
         self.preview.transformed.connect(self._on_transformed)
@@ -1313,6 +1314,11 @@ class MainWindow(QtWidgets.QMainWindow):
         channel = self._channel(cid)
         name = channel_title(channel) if channel else cid
         self.statusBar().showMessage(tr("Audio “{name}”: {error}", name=name, error=message), 15000)
+
+    def _on_audio_recovered(self, cid):
+        channel = self._channel(cid)
+        name = channel_title(channel) if channel else cid
+        self.statusBar().showMessage(tr("Audio “{name}” is connected again", name=name), 15000)
 
     def _on_renderer_fallback(self, message):
         self.statusBar().showMessage(tr("GPU renderer unavailable, using the CPU until Orbit restarts: {error}",
