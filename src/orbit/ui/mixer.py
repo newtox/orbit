@@ -242,6 +242,13 @@ class MixerStrip(QtWidgets.QFrame):
         self._update_label(value)
         self.gainChanged.emit(self.channel["id"], value / 10)
 
+    def refresh_state(self):
+        blockers = [QtCore.QSignalBlocker(self.fader), QtCore.QSignalBlocker(self.mute)]
+        self.fader.setValue(round(float(self.channel.get("gain", 0.0)) * 10))
+        self.mute.setChecked(bool(self.channel.get("muted")))
+        self._update_label(self.fader.value())
+        del blockers
+
 
 class MixerArea(QtWidgets.QWidget):
     clicked = QtCore.Signal(QtCore.QPoint)

@@ -714,6 +714,11 @@ class Engine(QObject):
         self.apply_layout()
         self.transition_timer.start()
 
+    def cut_to(self, index):
+        self.transition = None
+        self.cfg["current_scene"] = index
+        self.apply_layout()
+
     def _step_transition(self):
         if self.transition is None:
             self.transition_timer.stop()

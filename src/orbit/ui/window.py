@@ -1396,6 +1396,30 @@ class MainWindow(QtWidgets.QMainWindow):
         self.engine.set_mute(cid, muted)
         self.schedule_save()
 
+    def set_channel_mute(self, cid, muted):
+        self._set_mute(cid, muted)
+        strip = self.mixer.strips.get(cid)
+        if strip is not None:
+            strip.refresh_state()
+
+    def set_channel_gain(self, cid, gain):
+        self._set_gain(cid, gain)
+        strip = self.mixer.strips.get(cid)
+        if strip is not None:
+            strip.refresh_state()
+
+    def switch_scene_to(self, index, cut=False):
+        if index == self.cfg["current_scene"]:
+            return
+        self.updating = True
+        self.scene_list.setCurrentRow(index)
+        self.updating = False
+        transition = self.cfg["transition"]
+        kind, duration = ("cut", 0) if cut else (transition["kind"], int(transition["duration"]))
+        self.engine.transition_to(index, kind, duration)
+        self.refresh_sources()
+        self.schedule_save()
+
     def _channel(self, cid):
         channel = next((channel for channel in self.cfg["audio"] if channel["id"] == cid), None)
         if channel is None:
@@ -1453,31 +1477,45 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _toggle_output(self, kind):
-        button = self.record_button if kind == "record" else self.stream_button
+        if self.outputs[kind] is not None:
+            self.stop_output(kind)
+            return
+        error = self.start_output(kind)
+        if error:
+            if kind == "stream" and not self.cfg["stream"]["key"]:
+                QtWidgets.QMessageBox.information(self, tr("Stream"), error)
+            else:
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, error)
+
+    def stop_output(self, kind):
         running = self.outputs[kind]
-        if running is not None:
-            button.setEnabled(False)
-            button.setText(tr("Stopping …"))
-            running.stop()
+        if running is None:
             return
+        button = self.record_button if kind == "record" else self.stream_button
+        button.setEnabled(False)
+        button.setText(tr("Stopping …"))
+        running.stop()
+
+    def start_output(self, kind):
+        if self.outputs[kind] is not None:
+            return None
+        button = self.record_button if kind == "record" else self.stream_button
         if kind == "stream" and not self.cfg["stream"]["key"]:
-            QtWidgets.QMessageBox.information(self, tr("Stream"),
-                                              tr("Enter a server and stream key in the settings first."))
-            return
+            return tr("Enter a server and stream key in the settings first.")
         output = Output(kind, self.cfg, self.engine, self)
         output.failed.connect(lambda message, k=kind: self._output_failed(k, message))
         output.finished.connect(lambda k=kind: self._output_finished(k))
         try:
             output.start()
         except PipelineError as exc:
-            QtWidgets.QMessageBox.warning(self, APP_TITLE, str(exc))
-            return
+            return str(exc)
         output.started_monotonic = time.monotonic()
         self.outputs[kind] = output
         button.setText(tr("Stop Recording") if kind == "record" else tr("Stop Streaming"))
         self._set_active(button, True)
         self.settings_button.setEnabled(False)
         self._update_status()
+        return None
 
     def _set_active(self, button, active):
         button.setProperty("active", "true" if active else "false")

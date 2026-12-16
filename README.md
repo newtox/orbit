@@ -119,6 +119,21 @@ PYTHONPATH=src python3 -m orbit
 
 If the window freezes for more than ten seconds, Orbit writes what every thread is doing to `~/.local/state/orbit/hangs/`. Please attach that file when you report the problem.
 
+### Control from the terminal
+
+`orbit ctl` talks to a running Orbit. It also works when the window no longer responds, because the commands then go straight to the running pipeline: mute, change the volume, switch scenes and stop the stream or recording cleanly. Starting only works while the window responds.
+
+```
+orbit ctl status              # scene, stream, recording, audio channels with their signal
+orbit ctl mute mic            # by id, name, part of the name or number from "orbit ctl channels"
+orbit ctl volume Spotify -12
+orbit ctl scene Pause
+orbit ctl stop-stream
+orbit ctl --help              # every command, and "orbit ctl COMMAND --help" for details
+```
+
+With the AppImage, use `./Orbit-x86_64.AppImage ctl …` or set an alias: `alias orbit='~/Path/Orbit-x86_64.AppImage'`.
+
 ## Steam Deck and other minimal systems
 
 The AppImage uses the GStreamer of your system. Where encoders or muxers are missing, as on SteamOS, it falls back to plugins it brings along: OpenH264 and VA-API (H.264 on AMD/Intel graphics, like the Steam Deck) for video, VisualOn AAC for audio, plus the FLV, MP4 and Matroska muxers and RTMP for streaming. They come in two builds, for GStreamer 1.24 and newer and for 1.20 to 1.23, and Orbit picks the one matching your system. They are only loaded for what your system lacks. `--check` shows which ones are in use.

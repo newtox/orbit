@@ -14,6 +14,7 @@ def build_parser():
     )
     parser.add_argument("--version", action="version", version=f"{APP_TITLE} {__version__}")
     parser.add_argument("--check", action="store_true", help=tr("check the installed dependencies and exit"))
+    parser.epilog = tr("Control a running Orbit from the terminal: orbit ctl --help")
     return parser
 
 
@@ -32,6 +33,9 @@ def main():
         print(tr("{app} only runs on Linux.", app=APP_TITLE), file=sys.stderr)
         return 1
     set_language(load_language())
+    if len(sys.argv) > 1 and sys.argv[1] == "ctl":
+        from .ctl import main as ctl_main
+        return ctl_main(sys.argv[2:])
     args, _rest = build_parser().parse_known_args()
     try:
         from .app import check, run

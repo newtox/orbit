@@ -166,6 +166,27 @@ class Output(QObject):
         self.audio_src.emit("end-of-stream")
         QTimer.singleShot(15000, self._finish)
 
+    def stop_now(self, timeout=8):
+        self.fragmented = False
+        with self.lock:
+            if not self.running:
+                return True
+            self.running = False
+            self.stopping = True
+            has_data = self.video_caps and self.audio_caps
+        self.engine.remove_output(self)
+        pipeline = self.pipeline
+        clean = not has_data
+        if has_data and pipeline is not None:
+            self.video_src.emit("end-of-stream")
+            self.audio_src.emit("end-of-stream")
+            message = pipeline.get_bus().timed_pop_filtered(
+                timeout * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR
+            )
+            clean = message is not None and message.type == Gst.MessageType.EOS
+        self._finish()
+        return clean
+
     def stop_blocking(self, timeout=8):
         self.fragmented = False
         self.stop()

@@ -82,6 +82,7 @@ def run(argv):
     init_gstreamer()
     from PySide6 import QtGui, QtWidgets
 
+    from .control import Controller, ControlServer
     from .ui.icons import app_icon
     from .ui.style import apply_theme
     from .ui.window import MainWindow
@@ -132,7 +133,10 @@ def run(argv):
     window.show()
     watchdog = Watchdog(app)
     watchdog.start()
+    control = ControlServer(Controller(window))
+    control.start()
     code = app.exec()
+    control.stop()
     watchdog.stop()
     if window.restart_command:
         command = window.restart_command

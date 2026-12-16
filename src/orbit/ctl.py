@@ -1,0 +1,133 @@
+import argparse
+import sys
+import textwrap
+
+from .i18n import tr
+
+
+def _parser(prog, description, epilog=None):
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=textwrap.fill(description, 78),
+        epilog=epilog,
+        add_help=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser._positionals.title = tr("arguments")
+    parser._optionals.title = tr("options")
+    parser.add_argument("-h", "--help", action="help", help=tr("show this help and exit"))
+    return parser
+
+
+def _examples(*lines):
+    return tr("Examples:") + "\n" + "\n".join(f"  {line}" for line in lines)
+
+
+def build_parser():
+    parser = _parser(
+        "orbit ctl",
+        tr("Control a running Orbit from the terminal. Works even when the Orbit window no longer "
+           "responds: muting, volume, switching scenes and stopping stream or recording go straight "
+           "to the running pipeline."),
+        tr("Help for a single command: {hint}", hint=f"orbit ctl {tr('COMMAND')} --help") + "\n\n" + _examples(
+            "orbit ctl status",
+            "orbit ctl mute mic",
+            "orbit ctl scene \"Pause\"",
+            "orbit ctl stop-stream",
+        ),
+    )
+    commands = parser.add_subparsers(dest="command", metavar=tr("COMMAND"), title=tr("commands"))
+
+    def add(name, summary, description, examples):
+        return commands.add_parser(
+            name, help=summary, description=textwrap.fill(description, 78), epilog=_examples(*examples),
+            add_help=False, formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+
+    def finish(sub):
+        sub._positionals.title = tr("arguments")
+        sub._optionals.title = tr("options")
+        sub.add_argument("-h", "--help", action="help", help=tr("show this help and exit"))
+        return sub
+
+    finish(add("status", tr("show scene, stream, recording and audio channels"),
+               tr("Shows the active scene, whether stream and recording run and for how long, and every "
+                  "audio channel of the current scene with its volume. Also tells whether the Orbit window "
+                  "still responds."),
+               ["orbit ctl status"]))
+    finish(add("scenes", tr("list all scenes with their numbers"),
+               tr("Lists all scenes. The active one is marked with *. Use the number or the name with "
+                  "\"orbit ctl scene\"."),
+               ["orbit ctl scenes"]))
+    sub = finish(add("scene", tr("switch to a scene"),
+                     tr("Switches to a scene, by number from \"orbit ctl scenes\" or by name. Upper and lower "
+                        "case do not matter and a unique part of the name is enough. Uses the transition set "
+                        "in Orbit; when the window does not respond, it cuts."),
+                     ["orbit ctl scene 2", "orbit ctl scene \"Gleich geht's los\"", "orbit ctl scene pause --cut"]))
+    sub.add_argument("scene", metavar=tr("SCENE"), help=tr("number or name of the scene"))
+    sub.add_argument("--cut", action="store_true", help=tr("switch at once, without the transition"))
+    finish(add("channels", tr("list the audio channels with their numbers"),
+               tr("Lists the audio channels of the mixer for the current scene: number, name, internal id "
+                  "and volume or mute state. Desktop audio and microphone always have the ids \"desktop\" "
+                  "and \"mic\"."),
+               ["orbit ctl channels"]))
+    for name, summary, description in (
+        ("mute", tr("mute an audio channel"),
+         tr("Mutes an audio channel, chosen by number from \"orbit ctl channels\", by name or by id.")),
+        ("unmute", tr("unmute an audio channel"),
+         tr("Turns the sound of an audio channel back on, chosen by number, name or id.")),
+    ):
+        sub = finish(add(name, summary, description,
+                         [f"orbit ctl {name} mic", f"orbit ctl {name} desktop", f"orbit ctl {name} Spotify",
+                          f"orbit ctl {name} 3"]))
+        sub.add_argument("channel", metavar=tr("CHANNEL"), help=tr("number, name or id of the channel"))
+    sub = finish(add("volume", tr("set the volume of an audio channel"),
+                     tr("Sets the fader of an audio channel in dB, from -60 (silent) to +6. 0 is the original "
+                        "volume."),
+                     ["orbit ctl volume Spotify -12", "orbit ctl volume mic 0", "orbit ctl volume 2 -6.5"]))
+    sub.add_argument("channel", metavar=tr("CHANNEL"), help=tr("number, name or id of the channel"))
+    sub.add_argument("db", metavar="DB", help=tr("volume in dB, -60 to +6"))
+    finish(add("start-stream", tr("start streaming"),
+               tr("Starts the stream with the server and key from the settings. Only works while the Orbit "
+                  "window responds."),
+               ["orbit ctl start-stream"]))
+    finish(add("stop-stream", tr("end the stream"),
+               tr("Ends the stream cleanly. Also works when the Orbit window no longer responds."),
+               ["orbit ctl stop-stream"]))
+    finish(add("start-recording", tr("start recording"),
+               tr("Starts a recording into the folder from the settings. Only works while the Orbit window "
+                  "responds."),
+               ["orbit ctl start-recording"]))
+    finish(add("stop-recording", tr("stop recording and save the file"),
+               tr("Stops the recording and closes the file properly. Also works when the Orbit window no "
+                  "longer responds."),
+               ["orbit ctl stop-recording"]))
+    return parser
+
+
+def main(argv):
+    from .control import request
+
+    parser = build_parser()
+    if not argv:
+        parser.print_help()
+        return 0
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    payload = {key: value for key, value in vars(args).items() if key != "command"}
+    try:
+        reply = request(args.command, payload)
+    except (FileNotFoundError, ConnectionRefusedError):
+        print(tr("Orbit is not running."), file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as exc:
+        print(tr("No answer from Orbit: {error}", error=exc), file=sys.stderr)
+        return 2
+    if reply.get("emergency"):
+        print(tr("Note: the Orbit window does not respond, the command went straight to the pipeline."),
+              file=sys.stderr)
+    stream = sys.stdout if reply.get("ok") else sys.stderr
+    print(reply.get("message", ""), file=stream)
+    return 0 if reply.get("ok") else 1
