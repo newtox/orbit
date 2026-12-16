@@ -119,20 +119,80 @@ PYTHONPATH=src python3 -m orbit
 
 If the window freezes for more than ten seconds, Orbit writes what every thread is doing to `~/.local/state/orbit/hangs/`. Please attach that file when you report the problem.
 
-### Control from the terminal
+### Control from the terminal (`orbit ctl`)
 
-`orbit ctl` talks to a running Orbit. It also works when the window no longer responds, because the commands then go straight to the running pipeline: mute, change the volume, switch scenes and stop the stream or recording cleanly. Starting only works while the window responds.
+`orbit ctl` controls a running Orbit from a terminal. It is meant as an emergency remote: when the window freezes, the stream keeps running, and `orbit ctl` still reaches it, because the commands then go straight to the running pipeline instead of through the window.
+
+#### Calling it
+
+| Installed with | Command |
+| --- | --- |
+| `install.sh` | `orbit ctl …` works right away |
+| AppImage | `~/Orbit-x86_64.AppImage ctl …` (the path and name of your AppImage) |
+
+For the AppImage, an alias saves typing. Add one line to the config of your shell and open a new terminal:
 
 ```
-orbit ctl status              # scene, stream, recording, audio channels with their signal
-orbit ctl mute mic            # by id, name, part of the name or number from "orbit ctl channels"
+# bash: ~/.bashrc      zsh: ~/.zshrc
+alias orbit='~/Orbit-x86_64.AppImage'
+
+# fish: ~/.config/fish/config.fish
+alias orbit '~/Orbit-x86_64.AppImage'
+```
+
+The updater replaces the AppImage under the same name, so the alias keeps working after updates. After that, `orbit` starts Orbit and `orbit ctl …` controls it, exactly as with `install.sh`.
+
+#### Commands
+
+| Command | What it does | Works while the window is frozen |
+| --- | --- | --- |
+| `orbit ctl status` | Active scene, stream and recording with their running time, every audio channel with volume and signal | yes |
+| `orbit ctl scenes` | Lists the scenes with numbers, `*` marks the active one | yes |
+| `orbit ctl scene SCENE` | Switches scene with the transition set in Orbit, `--cut` switches at once | yes, as a cut |
+| `orbit ctl channels` | Lists the audio channels with numbers, ids, volume and signal | yes |
+| `orbit ctl mute CHANNEL` | Mutes an audio channel | yes |
+| `orbit ctl unmute CHANNEL` | Unmutes an audio channel | yes |
+| `orbit ctl volume CHANNEL DB` | Sets the fader in dB, from -60 (silent) to +6, 0 is unchanged | yes |
+| `orbit ctl start-stream` | Starts the stream with the server and key from the settings | no |
+| `orbit ctl stop-stream` | Ends the stream cleanly | yes |
+| `orbit ctl start-recording` | Starts a recording into the folder from the settings | no |
+| `orbit ctl stop-recording` | Stops the recording and closes the file properly | yes |
+
+`SCENE` and `CHANNEL` can be the number from `orbit ctl scenes` or `orbit ctl channels`, the name, a unique part of the name or the id. Upper and lower case do not matter, and names with spaces go in quotes. Desktop audio and the microphone from *Settings → Audio* always have the ids `desktop` and `mic`.
+
+```
+orbit ctl status
+orbit ctl mute mic
+orbit ctl unmute 2
 orbit ctl volume Spotify -12
-orbit ctl scene Pause
-orbit ctl stop-stream
-orbit ctl --help              # every command, and "orbit ctl COMMAND --help" for details
+orbit ctl scene "Gleich geht's los"
+orbit ctl scene pause --cut
+orbit ctl stop-recording
 ```
 
-With the AppImage, use `./Orbit-x86_64.AppImage ctl …` or set an alias: `alias orbit='~/Path/Orbit-x86_64.AppImage'`.
+#### Help
+
+Every command has its own help with a description and examples, called with `--help` or `-h`:
+
+```
+orbit ctl --help            # overview of all commands
+orbit ctl volume --help     # details and examples for one command
+orbit ctl scene -h
+```
+
+#### Signal in status
+
+`orbit ctl status` and `orbit ctl channels` show for every audio channel whether sound reaches Orbit:
+
+| Shown | Meaning |
+| --- | --- |
+| `signal: -23 dB` | Sound arrives, this is the current peak level after the fader |
+| `signal: silence` | Data arrives, but it is silent (nobody talks, or the source itself is muted) |
+| `signal: no data for 5 s` | The device stopped delivering, Orbit reconnects it on its own |
+| `signal: not connected, retrying` | The device is missing, Orbit keeps trying to connect it |
+| `… 600 ms late` | The audio arrives late, Orbit resynchronises it when this lasts |
+
+When a command reached the frozen Orbit directly, `orbit ctl` says so in an extra line. The exit code is 0 on success, 1 when Orbit refused the command and 2 when Orbit is not running.
 
 ## Steam Deck and other minimal systems
 
