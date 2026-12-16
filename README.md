@@ -115,6 +115,10 @@ Without installing, from the repository:
 PYTHONPATH=src python3 -m orbit
 ```
 
+## When Orbit stops responding
+
+If the window freezes for more than ten seconds, Orbit writes what every thread is doing to `~/.local/state/orbit/hangs/`. Please attach that file when you report the problem.
+
 ## Steam Deck and other minimal systems
 
 The AppImage uses the GStreamer of your system. Where encoders or muxers are missing, as on SteamOS, it falls back to plugins it brings along: OpenH264 and VA-API (H.264 on AMD/Intel graphics, like the Steam Deck) for video, VisualOn AAC for audio, plus the FLV, MP4 and Matroska muxers and RTMP for streaming. They come in two builds, for GStreamer 1.24 and newer and for 1.20 to 1.23, and Orbit picks the one matching your system. They are only loaded for what your system lacks. `--check` shows which ones are in use.

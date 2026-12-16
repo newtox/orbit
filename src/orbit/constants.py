@@ -9,6 +9,8 @@ REPO_URL = "https://github.com/newtox/orbit"
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / APP_ID
 CONFIG_FILE = CONFIG_DIR / "config.json"
 DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / APP_ID
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / APP_ID
+HANG_DIR = STATE_DIR / "hangs"
 
 SAMPLE_RATE = 48000
 PREVIEW_FPS = 30

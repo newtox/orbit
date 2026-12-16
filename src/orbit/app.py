@@ -85,6 +85,7 @@ def run(argv):
     from .ui.icons import app_icon
     from .ui.style import apply_theme
     from .ui.window import MainWindow
+    from .watchdog import Watchdog
 
     try:
         from PySide6 import QtWebEngineCore
@@ -129,7 +130,10 @@ def run(argv):
     portal.register_app(DESKTOP_ID)
     window = MainWindow(cfg)
     window.show()
+    watchdog = Watchdog(app)
+    watchdog.start()
     code = app.exec()
+    watchdog.stop()
     if window.restart_command:
         command = window.restart_command
         os.execve(command[0], command, updater.clean_environment(os.environ))
