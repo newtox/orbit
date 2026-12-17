@@ -269,3 +269,9 @@ Build the AppImage locally with `./packaging/build-appimage.sh` (needs `libgirep
 ## License
 
 [CC BY-NC-SA 4.0](LICENSE)
+
+## Contact
+
+Have questions or found a bug?
+- Open an issue on GitHub
+- Or reach out to me at [justin.lys26@gmail.com](mailto:justin.lys26@gmail.com)
