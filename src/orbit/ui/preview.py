@@ -33,14 +33,17 @@ class Preview(QWidget):
         return QSize(960, 540)
 
     def set_frame(self, image):
+        """Shows a new frame from the engine."""
         self.image = image
         self.update()
 
     def select(self, sid):
+        """Highlights the scene item with this ID, or nothing for None."""
         self.selection = sid
         self.update()
 
     def resizeEvent(self, event):
+        """Asks for a new preview size once resizing has paused, so the engine doesn't rescale on every step."""
         super().resizeEvent(event)
         self.resize_timer.start()
 
@@ -49,12 +52,18 @@ class Preview(QWidget):
         self.resize_timer.start()
 
     def _request_size(self):
+        """Asks the engine for frames in the size the canvas is drawn at, in device pixels."""
         scale, _ox, _oy = self._geometry()
         width, height = self.provider.canvas_size()
         ratio = self.devicePixelRatioF()
         self.sizeRequested.emit(round(width * scale * ratio), round(height * scale * ratio))
 
     def _geometry(self):
+        """Where the canvas is drawn: its scale and offset to fit the widget, keeping the aspect ratio.
+
+        Returns:
+            The scale and the x and y offset.
+        """
         width, height = self.provider.canvas_size()
         scale = min(self.width() / width, self.height() / height)
         ox = (self.width() - width * scale) / 2
@@ -62,20 +71,25 @@ class Preview(QWidget):
         return scale, ox, oy
 
     def _to_canvas(self, point):
+        """Converts a widget position to canvas coordinates."""
         scale, ox, oy = self._geometry()
         return QPointF((point.x() - ox) / scale, (point.y() - oy) / scale)
 
     def _to_widget(self, rect):
+        """Converts a canvas rectangle to widget coordinates."""
         scale, ox, oy = self._geometry()
         return QRectF(ox + rect.x() * scale, oy + rect.y() * scale, rect.width() * scale, rect.height() * scale)
 
     def _rect(self, item):
+        """The item's rectangle in canvas coordinates."""
         return QRectF(item["x"], item["y"], item["w"], item["h"])
 
     def _items(self):
+        """The visible items of the current scene that have a size, topmost first."""
         return [item for item in self.provider.scene_items() if item.get("visible", True) and item["w"] > 0]
 
     def _selected_item(self):
+        """The selected item of the current scene, or None."""
         if self.selection is None:
             return None
         for item in self.provider.scene_items():
@@ -84,9 +98,13 @@ class Preview(QWidget):
         return None
 
     def _corners(self, rect):
+        """The rectangle's corners, clockwise from the top left."""
         return [rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()]
 
     def _handle_at(self, pos):
+        """The index of the selected item's resize handle under the position, or None.
+        Locked items have no handles.
+        """
         item = self._selected_item()
         if item is None or item["w"] <= 0 or item.get("locked"):
             return None
@@ -96,6 +114,7 @@ class Preview(QWidget):
         return None
 
     def _item_at(self, pos):
+        """The topmost visible item under the position, or None."""
         point = self._to_canvas(pos)
         for item in self._items():
             if self._rect(item).contains(point):
@@ -103,6 +122,9 @@ class Preview(QWidget):
         return None
 
     def paintEvent(self, _event):
+        """Draws the frame, or a note if the preview is off, and the selection with its handles.
+        Locked items get a gray frame without handles.
+        """
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(COLORS["canvas"]))
         width, height = self.provider.canvas_size()
@@ -131,6 +153,9 @@ class Preview(QWidget):
         painter.end()
 
     def mousePressEvent(self, event):
+        """Selects the item under the mouse and starts moving it, or resizing it from a handle.
+        Right-click opens the context menu for the item. Clicking empty space clears the selection.
+        """
         pos = event.position()
         if event.button() == Qt.MouseButton.RightButton:
             item = self._item_at(pos)
@@ -163,6 +188,14 @@ class Preview(QWidget):
         self.update()
 
     def _snap(self, value, size, limit, scale):
+        """Snaps a position to the canvas edges or center if it's within a few screen pixels of them.
+
+        Args:
+            value: The item's x or y on the canvas.
+            size: The item's width or height.
+            limit: The canvas width or height.
+            scale: The preview scale, so the snap distance is the same on screen at any size.
+        """
         threshold = SNAP / scale
         if abs(value) < threshold:
             return 0
@@ -173,6 +206,9 @@ class Preview(QWidget):
         return value
 
     def mouseMoveEvent(self, event):
+        """Moves or resizes the dragged item. Moving snaps to edges and center unless Ctrl is held.
+        Resizing keeps the aspect ratio unless Shift is held. Without a drag, the cursor shows what a click would do.
+        """
         pos = event.position()
         if self.drag is None:
             handle = self._handle_at(pos)
@@ -216,6 +252,7 @@ class Preview(QWidget):
         self.drag = None
 
     def keyPressEvent(self, event):
+        """The arrow keys move the selected item by one pixel, or ten with Shift."""
         item = self._selected_item()
         step = 10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
         moves = {

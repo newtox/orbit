@@ -33,9 +33,13 @@ class Updater(QtCore.QObject):
         self.bridge.download_failed.connect(self.on_download_failed)
 
     def settings(self):
+        """The update settings in the config: whether to check and which version was skipped."""
         return self.win.cfg["updates"]
 
     def check_now(self, manual=True):
+        """Looks for a new release in the background. A manual check also reports that there is none,
+        and shows releases that were skipped before.
+        """
         if self.busy:
             return
         self.busy = True
@@ -45,6 +49,7 @@ class Updater(QtCore.QObject):
         threading.Thread(target=self.run_check, daemon=True).start()
 
     def run_check(self):
+        """Fetches the latest release in a background thread and hands the result to the UI thread."""
         try:
             self.bridge.found.emit(updater.latest_release())
         except Exception as e:
@@ -58,6 +63,9 @@ class Updater(QtCore.QObject):
                                           tr("Could not check for updates: {error}", error=error))
 
     def on_found(self, release):
+        """Offers the update if the release is newer and wasn't skipped.
+        An automatic check doesn't interrupt a running stream or recording, it only shows a note in the status bar.
+        """
         self.busy = False
         if not updater.is_newer(release.version):
             if self.manual:
@@ -73,6 +81,9 @@ class Updater(QtCore.QObject):
             self.ask(release)
 
     def ask(self, release):
+        """Asks whether to install the update, open the download page, wait or skip this version.
+        Installing is only offered when the running AppImage can be replaced, and needs stream and recording stopped.
+        """
         box = QtWidgets.QMessageBox(self.win)
         box.setWindowTitle(tr("Update available"))
         box.setIcon(QtWidgets.QMessageBox.Icon.Information)
@@ -107,6 +118,7 @@ class Updater(QtCore.QObject):
             QtGui.QDesktopServices.openUrl(QtCore.QUrl(release.page))
 
     def install(self, release, current):
+        """Downloads the update in the background with a progress dialog that can cancel it."""
         self.busy = True
         self.stop.clear()
         self.progress = QtWidgets.QProgressDialog(
@@ -122,6 +134,7 @@ class Updater(QtCore.QObject):
         threading.Thread(target=self.run_download, args=(release, current), daemon=True).start()
 
     def run_download(self, release, current):
+        """Downloads and installs the update in a background thread, see updater.download()."""
         try:
             path = updater.download(release, current, self.bridge.progress.emit, self.stop.is_set)
         except updater.Cancelled:
@@ -138,6 +151,7 @@ class Updater(QtCore.QObject):
                                           total=f"{total / 1e6:.1f}"))
 
     def finish_download(self):
+        """Closes the progress dialog."""
         self.busy = False
         if self.progress is not None:
             self.progress.close()
@@ -145,12 +159,14 @@ class Updater(QtCore.QObject):
             self.progress = None
 
     def on_download_failed(self, error):
+        """Shows why the update failed. A cancelled download fails silently."""
         self.finish_download()
         self.win.statusBar().clearMessage()
         if error:
             QtWidgets.QMessageBox.warning(self.win, tr("Update"), tr("The update failed: {error}", error=error))
 
     def on_installed(self, path):
+        """Closes the window so Orbit restarts with the new AppImage."""
         self.finish_download()
         self.win.restart_command = [path]
         self.win.close()

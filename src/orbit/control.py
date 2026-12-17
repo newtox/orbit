@@ -24,6 +24,7 @@ class CommandError(Exception):
 
 
 def socket_path():
+    """Where the control socket lives: in the runtime folder, or in /tmp per user."""
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime and os.path.isdir(runtime):
         return os.path.join(runtime, f"{APP_ID}-control.sock")
@@ -31,6 +32,13 @@ def socket_path():
 
 
 def request(command, args=None, path=None, timeout=45.0):
+    """Sends a command to the running Orbit and returns its JSON answer.
+
+    Raises:
+        FileNotFoundError: If Orbit isn't running.
+        ConnectionRefusedError: If the socket is left over from a crash.
+        OSError: If the connection fails or times out.
+    """
     path = path or socket_path()
     payload = json.dumps({"command": command, "args": args or {}}).encode("utf-8") + b"\n"
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
@@ -47,6 +55,12 @@ def request(command, args=None, path=None, timeout=45.0):
 
 
 def find_scene(scenes, wanted):
+    """Finds a scene by number (from 1), exact name or a unique part of the name, ignoring case.
+    Returns its index.
+
+    Raises:
+        CommandError: If no scene or more than one matches.
+    """
     text = str(wanted).strip()
     if text.isdigit():
         index = int(text) - 1
@@ -63,6 +77,16 @@ def find_scene(scenes, wanted):
 
 
 def find_channel(channels, wanted, title):
+    """Finds an audio channel by number (from 1), ID, exact name or a unique part of the name.
+
+    Args:
+        channels: The mixer channels.
+        wanted: What the user typed.
+        title: Returns a channel's display name.
+
+    Raises:
+        CommandError: If no channel or more than one matches.
+    """
     text = str(wanted).strip()
     if text.isdigit():
         index = int(text) - 1
@@ -79,6 +103,11 @@ def find_channel(channels, wanted, title):
 
 
 def parse_gain(value):
+    """Reads a dB value like -12, -6,5 or 3dB and keeps it between -60 and +6.
+
+    Raises:
+        CommandError: If it isn't a number.
+    """
     try:
         gain = float(str(value).replace(",", ".").removesuffix("dB").removesuffix("db").strip())
     except ValueError as exc:
@@ -96,6 +125,7 @@ class Job:
         self.done = threading.Event()
 
     def claim(self):
+        """Takes the job for the main thread. False if it was already cancelled."""
         with self.lock:
             if self.state != "pending":
                 return False
@@ -103,6 +133,7 @@ class Job:
             return True
 
     def cancel(self):
+        """Takes the job away from the main thread, e.g. because it hangs. False if it already started."""
         with self.lock:
             if self.state != "pending":
                 return False
@@ -110,6 +141,7 @@ class Job:
             return True
 
     def finish(self, result):
+        """Stores the result and wakes the waiting socket thread."""
         self.result = result
         with self.lock:
             self.state = "done"
@@ -117,6 +149,7 @@ class Job:
 
 
 def make_bridge():
+    """A Qt object whose signal hands jobs from the socket thread to the main thread."""
     from PySide6.QtCore import QObject, Signal
 
     class Bridge(QObject):
@@ -137,6 +170,9 @@ class ControlServer:
         self.running = False
 
     def start(self):
+        """Starts listening on the socket. Takes over a socket left over from a crash.
+        Returns False if another Orbit is already listening.
+        """
         if os.path.exists(self.path):
             try:
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
@@ -164,6 +200,7 @@ class ControlServer:
         return True
 
     def stop(self):
+        """Stops listening and removes the socket."""
         self.running = False
         if self.thread is not None:
             self.thread.join(timeout=2)
@@ -176,6 +213,7 @@ class ControlServer:
                 pass
 
     def _serve(self):
+        """Accepts connections one after the other until stopped."""
         while self.running:
             try:
                 conn, _addr = self.sock.accept()
@@ -190,6 +228,7 @@ class ControlServer:
                     pass
 
     def _handle(self, conn):
+        """Reads one JSON request from the connection and sends back the answer."""
         conn.settimeout(5)
         data = b""
         while not data.endswith(b"\n") and len(data) < 65536:
@@ -210,6 +249,12 @@ class ControlServer:
         conn.sendall(json.dumps(reply).encode("utf-8") + b"\n")
 
     def dispatch(self, command, args):
+        """Runs the command on the main thread. If that doesn't answer in time, the window hangs,
+        and the command runs directly from the socket thread instead (emergency mode).
+
+        Returns:
+            The answer: ok, message and whether it ran in emergency mode.
+        """
         if command not in COMMANDS:
             return {"ok": False, "message": tr("Unknown command: {name}", name=command), "emergency": False}
         job = Job(command, args)
@@ -223,10 +268,12 @@ class ControlServer:
         return self._execute(job, emergency=True)
 
     def _run_on_main(self, job):
+        """Runs a job on the main thread, unless the socket thread already took it back."""
         if job.claim():
             job.finish(self._execute(job, emergency=False))
 
     def _execute(self, job, emergency):
+        """Runs the command and turns its result or error into an answer."""
         try:
             message = self.handler(job.command, job.args, emergency)
             return {"ok": True, "message": message, "emergency": emergency}
@@ -249,23 +296,28 @@ class Controller:
         return self.window.engine
 
     def __call__(self, command, args, emergency):
+        """Runs a command through its cmd_ method, e.g. stop-stream through cmd_stop_stream."""
         method = getattr(self, "cmd_" + command.replace("-", "_"))
         return method(args, emergency)
 
     def _title(self, channel):
+        """The channel's display name, as the mixer shows it."""
         from .ui.mixer import channel_title
         return channel_title(channel)
 
     def _channel(self, args):
+        """The channel the command's channel argument refers to, see find_channel()."""
         return find_channel(self.window.mixer_channels(), args.get("channel", ""), self._title)
 
     def _output(self, kind):
+        """The running stream or recording, or None."""
         output = self.window.outputs.get(kind)
         if output is None or output.pipeline is None:
             return None
         return output
 
     def _elapsed(self, output):
+        """How long the output has been running, as hh:mm:ss."""
         started = getattr(output, "started_monotonic", None)
         if started is None:
             return ""
@@ -273,6 +325,7 @@ class Controller:
         return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
 
     def _channel_line(self, number, channel, signal=False):
+        """One line for a channel: number, name, ID and volume, optionally with its signal state."""
         state = tr("muted") if channel.get("muted") else f"{float(channel.get('gain', 0.0)):+.1f} dB"
         line = f"{number:>2}. {self._title(channel)}  [{channel['id']}]  {state}"
         if signal:
@@ -280,6 +333,7 @@ class Controller:
         return line
 
     def _signal(self, cid):
+        """Whether the channel delivers audio: not connected, no data, silence or its level and delay."""
         status = self.engine.audio_status(cid)
         if not status.get("connected"):
             return tr("signal: not connected, retrying")
@@ -298,6 +352,7 @@ class Controller:
         return ", ".join(parts)
 
     def cmd_status(self, _args, emergency):
+        """The status: window state, scene, stream, recording and all audio channels."""
         scene = self.cfg["scenes"][self.cfg["current_scene"]]
         lines = [f"Orbit {__version__}"]
         lines.append(tr("Window: not responding, emergency control") if emergency else tr("Window: responding"))
@@ -318,6 +373,7 @@ class Controller:
                          for index, scene in enumerate(self.cfg["scenes"]))
 
     def cmd_scene(self, args, emergency):
+        """Switches scenes. In emergency mode it always cuts, because transitions need the UI."""
         index = find_scene(self.cfg["scenes"], args.get("scene", ""))
         name = self.cfg["scenes"][index].get("name", "")
         if index == self.cfg["current_scene"]:
@@ -336,6 +392,9 @@ class Controller:
                          for number, channel in enumerate(channels, 1))
 
     def _set_mute(self, args, emergency, muted):
+        """Mutes or unmutes a channel. In emergency mode straight in the engine,
+        otherwise through the window, so the mixer shows it.
+        """
         channel = self._channel(args)
         if emergency:
             channel["muted"] = muted
@@ -352,6 +411,7 @@ class Controller:
         return self._set_mute(args, emergency, False)
 
     def cmd_volume(self, args, emergency):
+        """Sets a channel's volume, in emergency mode straight in the engine."""
         channel = self._channel(args)
         gain = parse_gain(args.get("db", ""))
         if emergency:
@@ -362,6 +422,11 @@ class Controller:
         return tr("\"{name}\" set to {gain} dB", name=self._title(channel), gain=f"{gain:+.1f}")
 
     def _start(self, kind, emergency):
+        """Starts the stream or recording. Not possible in emergency mode, starting needs the UI.
+
+        Raises:
+            CommandError: In emergency mode, or if starting fails.
+        """
         if self._output(kind) is not None:
             return tr("The stream is already running") if kind == "stream" else tr("The recording is already running")
         if emergency:
@@ -375,6 +440,9 @@ class Controller:
         return tr("Recording started: {path}", path=self.window.outputs[kind].path)
 
     def _stop(self, kind, emergency):
+        """Stops the stream or recording. In emergency mode it waits until the file is closed
+        and says whether it ended cleanly.
+        """
         output = self._output(kind)
         if output is None:
             return tr("The stream is not running") if kind == "stream" else tr("The recording is not running")

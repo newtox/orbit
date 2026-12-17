@@ -35,6 +35,15 @@ class Output(QObject):
         self.completed = False
 
     def _target(self):
+        """Creates the muxer and sink for recording or streaming.
+        Recordings go into the folder with the date as name, streams to server/key over RTMP.
+
+        Returns:
+            The settings, the muxer, the names of its video and audio pads, the sink and whether AAC is required.
+
+        Raises:
+            PipelineError: If no stream server is set.
+        """
         if self.kind == "record":
             settings = self.cfg["recording"]
             fmt = settings.get("format", "mkv")
@@ -69,6 +78,12 @@ class Output(QObject):
         return settings, mux, ("video", "audio"), sink, True
 
     def start(self):
+        """Builds and starts the output pipeline: the engine's video and audio come in through appsrc,
+        get encoded and muxed, and go to the file or the stream.
+
+        Raises:
+            PipelineError: If an element is missing or the pipeline can't start.
+        """
         width, height, fps = self.engine.canvas()
         settings, mux, pad_names, sink, need_aac = self._target()
         streaming = self.kind == "stream"
@@ -121,6 +136,7 @@ class Output(QObject):
         self.engine.add_output(self)
 
     def push_video(self, sample):
+        """Hands a frame from the engine to the encoder, with timestamps starting at 0 when the output started."""
         with self.lock:
             if not self.running:
                 return
@@ -140,6 +156,9 @@ class Output(QObject):
             self.video_src.emit("push-buffer", copy)
 
     def push_audio(self, sample):
+        """Hands audio from the engine to the encoder. Audio from before the first frame is dropped,
+        so both start together.
+        """
         with self.lock:
             if not self.running or self.base is None:
                 return
@@ -155,6 +174,9 @@ class Output(QObject):
             self.audio_src.emit("push-buffer", copy)
 
     def stop(self):
+        """Ends the output cleanly by sending end-of-stream, so the file is closed properly.
+        Gives up after 15 seconds.
+        """
         with self.lock:
             if not self.running:
                 return
@@ -171,6 +193,9 @@ class Output(QObject):
         QTimer.singleShot(15000, self._finish)
 
     def stop_now(self, timeout=8):
+        """Ends the output and waits for it, e.g. from the control socket when the UI hangs.
+        Skips the MP4 remux. Returns whether it ended cleanly.
+        """
         self.fragmented = False
         with self.lock:
             if not self.running:
@@ -192,6 +217,7 @@ class Output(QObject):
         return clean
 
     def stop_blocking(self, timeout=8):
+        """Ends the output and waits for it, e.g. when Orbit quits. Skips the MP4 remux."""
         self.fragmented = False
         self.stop()
         if self.pipeline is not None:
@@ -201,6 +227,7 @@ class Output(QObject):
         self._finish()
 
     def _on_message(self, _bus, message):
+        """Finishes on end-of-stream. On an error the output stops and reports it, unless it was stopping anyway."""
         if message.type == Gst.MessageType.EOS:
             self.completed = True
             self._finish()
@@ -214,12 +241,14 @@ class Output(QObject):
             self._finish()
 
     def _teardown(self):
+        """Stops and drops the pipeline."""
         if self.pipeline is not None:
             self.pipeline.get_bus().remove_signal_watch()
             self.pipeline.set_state(Gst.State.NULL)
             self.pipeline = None
 
     def _finish(self):
+        """Tears the pipeline down once, starts the MP4 remux if needed and reports that the output ended."""
         if self.pipeline is None:
             return
         self._teardown()
@@ -229,6 +258,9 @@ class Output(QObject):
 
 
 def remux_mp4(path, timeout=600):
+    """Rewrites a fragmented MP4 as a normal one with the index at the start, which more players and
+    editors support. The original stays if it fails. Returns whether it worked.
+    """
     folder, name = os.path.split(path)
     temp = os.path.join(folder, f".{name}.remux")
     pipeline = Gst.Pipeline.new("remux")

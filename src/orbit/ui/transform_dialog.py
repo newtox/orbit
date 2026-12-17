@@ -85,6 +85,7 @@ class TransformDialog(QtWidgets.QDialog):
         box.blockSignals(False)
 
     def _resized(self, value, other, ratio):
+        """Keeps the other side in proportion if the aspect ratio is locked, otherwise remembers the new ratio."""
         if self.keep.isChecked():
             self._set(other, value / ratio)
         else:
@@ -92,6 +93,9 @@ class TransformDialog(QtWidgets.QDialog):
         self._apply()
 
     def _rotated(self, _index):
+        """Swaps width and height when the rotation changes between upright and sideways,
+        around the same center.
+        """
         old = int(self.item.get("rotation", 0)) % 180
         new = int(self.rotation.currentData()) % 180
         if old != new:
@@ -106,11 +110,13 @@ class TransformDialog(QtWidgets.QDialog):
         self._apply()
 
     def _apply(self, *_args):
+        """Writes the values to the item at once, so the preview follows."""
         self.item.update(x=self.x.value(), y=self.y.value(), w=self.w.value(), h=self.h.value(),
                          rotation=int(self.rotation.currentData()), flip=self.flip.isChecked())
         self.changed.emit()
 
     def reject(self):
+        """Cancelling restores the item as it was before the dialog opened."""
         self.item.clear()
         self.item.update(self.backup)
         self.changed.emit()

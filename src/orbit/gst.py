@@ -13,14 +13,19 @@ class PipelineError(Exception):
 
 
 def has(factory):
+    """Whether the GStreamer element is registered."""
     return Gst.ElementFactory.find(factory) is not None
 
 
 def usable(factory):
+    """Whether the element can actually be created, not just found. Some fail to load their library."""
     return Gst.ElementFactory.make(factory, None) is not None
 
 
 def set_prop(obj, key, value):
+    """Sets a property if the element has it. Enum and flag values can be given as their nick.
+    Returns False if the element doesn't have the property.
+    """
     spec = obj.find_property(key)
     if spec is None:
         return False
@@ -35,6 +40,7 @@ def set_prop(obj, key, value):
 
 
 def init():
+    """Starts GStreamer once and loads the bundled fallback plugins."""
     if Gst.is_initialized():
         return
     try:
@@ -62,6 +68,7 @@ fallback_errors = []
 
 
 def fallback_dir():
+    """The folder with the bundled plugins: ORBIT_GST_FALLBACK, or the one inside the AppImage. Empty if none."""
     path = os.environ.get("ORBIT_GST_FALLBACK")
     if not path and os.environ.get("APPDIR"):
         path = os.path.join(os.environ["APPDIR"], "opt", "gst-fallback")
@@ -69,6 +76,9 @@ def fallback_dir():
 
 
 def fallback_set(folder, version=None):
+    """Picks the plugin set built for the system's GStreamer version.
+    Returns an empty string if the system's GStreamer is too old for all of them.
+    """
     major, minor = (version or Gst.version())[:2]
     subdirs = [name for _minor, name in FALLBACK_SETS if os.path.isdir(os.path.join(folder, name))]
     if not subdirs:
@@ -82,6 +92,9 @@ def fallback_set(folder, version=None):
 
 
 def load_fallback():
+    """Loads bundled plugins for elements the system lacks, e.g. encoders or muxers.
+    Errors are collected for orbit --check. Returns the loaded plugin files.
+    """
     folder = fallback_dir()
     if not folder:
         return []
@@ -108,6 +121,11 @@ def load_fallback():
 
 
 def make(factory, name=None, **props):
+    """Creates an element and sets its properties. Underscores in names become dashes.
+
+    Raises:
+        PipelineError: If the element doesn't exist.
+    """
     element = Gst.ElementFactory.make(factory, name)
     if element is None:
         raise PipelineError(tr("GStreamer element “{name}” is missing", name=factory))
@@ -117,22 +135,30 @@ def make(factory, name=None, **props):
 
 
 def capsfilter(text):
+    """A capsfilter for the given caps string."""
     return make("capsfilter", caps=Gst.Caps.from_string(text))
 
 
 def link_many(*elements):
+    """Links the elements in order.
+
+    Raises:
+        PipelineError: If two of them can't be linked.
+    """
     for a, b in zip(elements, elements[1:], strict=False):
         if not a.link(b):
             raise PipelineError(tr("Could not link {a} to {b}", a=a.get_name(), b=b.get_name()))
 
 
 def request_pad(element, template):
+    """Requests a pad, with the API of newer and older GStreamer versions."""
     if hasattr(element, "request_pad_simple"):
         return element.request_pad_simple(template)
     return element.get_request_pad(template)
 
 
 def list_devices(klass):
+    """The devices of a class, e.g. Video/Source, without duplicates by name."""
     monitor = Gst.DeviceMonitor.new()
     monitor.add_filter(klass, None)
     devices = []
@@ -154,6 +180,7 @@ def list_devices(klass):
 
 
 def device_path(device):
+    """The device file of a camera, e.g. /dev/video0, or an empty string."""
     props = device.get_properties()
     if props is None:
         return ""
@@ -165,6 +192,7 @@ def device_path(device):
 
 
 def find_device(klass, name):
+    """The device of the class with this display name, or None."""
     if not name:
         return None
     for device in list_devices(klass):

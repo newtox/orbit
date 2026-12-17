@@ -29,6 +29,7 @@ ID_ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 
 def transition_label(kind):
+    """The name of a transition for the UI."""
     return {
         "cut": tr("Cut"),
         "fade": tr("Fade"),
@@ -74,11 +75,13 @@ class SourceRow(QtWidgets.QWidget):
         self._elide()
 
     def _elide(self):
+        """Shortens the name with … to fit the row."""
         width = max(20, self.name.width())
         self.name.setText(self.name.fontMetrics().elidedText(self.source["name"],
                                                              QtCore.Qt.TextElideMode.ElideRight, width))
 
     def refresh(self):
+        """Updates name, tooltip and the eye and lock icons. Hidden items are grayed out."""
         self._elide()
         tooltip = f"{self.source['name']} · {type_label(self.source['type'])}"
         if self.scenes > 1:
@@ -178,24 +181,31 @@ class MainWindow(QtWidgets.QMainWindow):
             app.styleHints().colorSchemeChanged.connect(self._on_color_scheme)
 
     def canvas_size(self):
+        """The canvas width and height."""
         return self.cfg["video"]["width"], self.cfg["video"]["height"]
 
     def scene(self):
+        """The current scene."""
         return self.cfg["scenes"][self.cfg["current_scene"]]
 
     def scene_items(self):
+        """The items of the current scene, topmost first."""
         return self.scene()["items"]
 
     def source_of(self, item):
+        """The source a scene item shows, or None."""
         return self.engine.find_source(item["source"]) if item is not None else None
 
     def _scene_count(self, source_id):
+        """In how many scenes the source is used."""
         return sum(1 for scene in self.cfg["scenes"] if any(i["source"] == source_id for i in scene["items"]))
 
     def schedule_save(self):
+        """Saves after a short delay, so many changes in a row are written once."""
         self.save_timer.start()
 
     def save_now(self):
+        """Saves the config right away, with the window size and dock layout."""
         self.cfg["window"] = {
             "geometry": bytes(self.saveGeometry().toBase64()).decode(),
             "state": bytes(self.saveState().toBase64()).decode(),
@@ -203,6 +213,7 @@ class MainWindow(QtWidgets.QMainWindow):
         config.save(self.cfg)
 
     def _restore_window(self):
+        """Restores the saved window size and dock layout."""
         window = self.cfg.get("window") or {}
         if window.get("geometry"):
             self.restoreGeometry(QtCore.QByteArray.fromBase64(window["geometry"].encode()))
@@ -210,6 +221,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.restoreState(QtCore.QByteArray.fromBase64(window["state"].encode()))
 
     def _build_central(self):
+        """Builds the preview with the bar below it for the selected source."""
         central = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(central)
         layout.setContentsMargins(8, 4, 8, 4)
@@ -240,11 +252,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(central)
 
     def _reload_current(self):
+        """Reloads the selected browser source."""
         source = self.source_of(self._find(self._current_source()))
         if source is not None:
             self.engine.reload_browser(source["id"])
 
     def _dock(self, key, title, widget):
+        """Adds a dock at the bottom and remembers it under the key."""
         dock = QtWidgets.QDockWidget(title, self)
         dock.setObjectName(key)
         dock.setWidget(widget)
@@ -257,6 +271,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return dock
 
     def eventFilter(self, watched, event):
+        """Ignores double clicks on a docked dock's title bar, which would otherwise float it by accident."""
         if isinstance(watched, QtWidgets.QDockWidget) and event.type() == QtCore.QEvent.Type.MouseButtonDblClick \
                 and not watched.isFloating():
             content = watched.widget()
@@ -265,6 +280,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return super().eventFilter(watched, event)
 
     def _panel(self, content, buttons=None, margins=(0, 0, 0, 0)):
+        """Wraps a dock's content in a framed panel, with a row of tool buttons below if given."""
         outer = QtWidgets.QWidget()
         outer_layout = QtWidgets.QVBoxLayout(outer)
         outer_layout.setContentsMargins(6, 0, 6, 6)
@@ -344,6 +360,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._dock("sources", tr("Sources"), self._list_panel(self.source_list, buttons))
 
     def _source_shortcuts(self):
+        """Keyboard shortcuts for the selected source, in the source list and the preview:
+        F2 rename, Delete remove, Ctrl+C/V copy and paste, Ctrl+Shift+V paste a copy, Ctrl+E transform.
+        """
         for widget in (self.source_list, self.preview):
             self._shortcut(widget, QtGui.QKeySequence(QtCore.Qt.Key.Key_F2), lambda: self._rename_source())
             self._shortcut(widget, QtGui.QKeySequence.StandardKey.Delete, lambda: self._remove_source())
@@ -353,6 +372,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._shortcut(widget, QtGui.QKeySequence("Ctrl+E"), lambda: self._transform(self._current_source()))
 
     def _shortcut(self, widget, sequence, callback):
+        """Adds a shortcut that only works while the widget or one of its children has the focus."""
         action = QtGui.QAction(widget)
         action.setShortcut(sequence)
         action.setShortcutContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -361,6 +381,9 @@ class MainWindow(QtWidgets.QMainWindow):
         return action
 
     def _fill_add_menu(self):
+        """Fills the add source menu with all source types and the existing sources.
+        Browser sources are disabled without QtWebEngine.
+        """
         self.add_menu.clear()
         for kind in TYPES:
             action = self.add_menu.addAction(icon(TYPE_ICONS[kind]), type_label(kind),
@@ -405,6 +428,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._dock("transitions", tr("Scene Transitions"), self._panel(layout))
 
     def _transition_changed(self):
+        """Saves the chosen transition. A cut has no duration."""
         kind = self.transition_box.currentData()
         self.cfg["transition"] = {"kind": kind, "duration": self.duration_box.value()}
         self.duration_box.setEnabled(kind != "cut")
@@ -424,6 +448,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._dock("controls", tr("Controls"), self._panel(layout))
 
     def _control(self, name, text, slot):
+        """A large button for the controls dock. Its icon name is stored for redrawing it in another theme."""
         button = QtWidgets.QPushButton(text)
         button.setObjectName("control")
         button.setProperty("icon_name", name)
@@ -440,6 +465,7 @@ class MainWindow(QtWidgets.QMainWindow):
     }
 
     def _apply_dock_limits(self):
+        """Gives the docks their minimum widths. The mixer's depends on its layout and number of strips."""
         for key, (low, high) in self.DOCK_WIDTHS.items():
             if key == "mixer":
                 low = self.mixer.minimum_width()
@@ -448,6 +474,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 widget.setMaximumWidth(high if high is not None else 16777215)
 
     def _set_docks_locked(self, locked):
+        """Locks or unlocks the docks. Locked docks can only be closed, not moved or floated."""
         self.cfg["docks_locked"] = bool(locked)
         features = QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable
         if not locked:
@@ -460,9 +487,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _all_docks(self):
+        """The fixed docks and the browser docks."""
         return list(self.docks.values()) + list(getattr(self, "browser_docks", {}).values())
 
     def _add_browser_dock(self, entry):
+        """Adds a browser dock on the right, in light or dark to match the theme.
+        Returns None without QtWebEngine.
+        """
         if not browser.available():
             return None
         dark = self.palette().color(QtGui.QPalette.ColorRole.Window).lightness() < 128
@@ -474,6 +505,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return dock
 
     def _manage_browser_docks(self):
+        """Edits the browser docks: removes the deleted ones, updates the changed ones and adds new ones."""
         dark = self.palette().color(QtGui.QPalette.ColorRole.Window).lightness() < 128
         dialog = BrowserDocksDialog(self.cfg["browser_docks"], dark, self)
         if not dialog.exec():
@@ -498,6 +530,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _arrange_docks(self):
+        """Puts the docks next to each other at the bottom in their default widths."""
         self._apply_dock_limits()
         order = ["scenes", "sources", "mixer", "transitions", "controls"]
         for left, right in zip(order, order[1:], strict=False):
@@ -506,6 +539,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.resizeDocks([self.docks["mixer"]], [300], QtCore.Qt.Orientation.Vertical)
 
     def _build_menu(self):
+        """Builds the menu bar. Called again when the browser docks change."""
         bar = self.menuBar()
         bar.clear()
         file_menu = bar.addMenu(tr("&File"))
@@ -592,10 +626,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self._mark(help_menu.addAction(tr("About {app}", app=APP_TITLE), self._about), "info")
 
     def _save_icon(self, path):
+        """Saves the app icon as PNG for the menu entry.
+
+        Raises:
+            OSError: If it can't be written.
+        """
         if not app_icon(256).save(path, "PNG"):
             raise OSError(path)
 
     def _add_to_app_menu(self, quiet=False):
+        """Adds the AppImage to the application menu. quiet skips the confirmation."""
         appimage = desktop_entry.current_appimage()
         if appimage is None:
             return
@@ -613,6 +653,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("Menu entry removed."), 5000)
 
     def _check_app_menu(self):
+        """Keeps the menu entry pointing to the running AppImage. Updates an existing AppImage entry
+        without asking, otherwise asks once whether to add one.
+        """
         appimage = desktop_entry.current_appimage()
         if appimage is None or desktop_entry.is_installed(appimage):
             return
@@ -633,11 +676,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _mark(self, action, name):
+        """Stores the action's icon name, for redrawing it in another theme."""
         action.setProperty("icon_name", name)
         action.setIcon(icon(name))
         return action
 
     def _build_statusbar(self):
+        """Builds the status bar: live and recording time, CPU and FPS, updated every second."""
         status = self.statusBar()
         self.live_label = QtWidgets.QLabel()
         self.live_label.setObjectName("live")
@@ -654,6 +699,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_status()
 
     def refresh_scenes(self):
+        """Rebuilds the scene list and the sources of the current scene."""
         self.updating = True
         self.scene_list.clear()
         for index, scene in enumerate(self.cfg["scenes"]):
@@ -666,6 +712,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_sources()
 
     def refresh_sources(self, select=None):
+        """Rebuilds the source list of the current scene and keeps or sets the selection.
+        Also rebuilds the mixer, because audio sources depend on the scene.
+        """
         self.updating = True
         current = select or self._current_source()
         self.source_list.clear()
@@ -692,6 +741,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_context()
 
     def mixer_channels(self):
+        """The mixer's channels: the global audio, then the audio sources of the current scene,
+        in the order the user arranged them.
+        """
         channels = list(self.cfg["audio"])
         seen = {channel["id"] for channel in channels}
         for item in self.scene_items():
@@ -703,6 +755,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return sorted(channels, key=lambda channel: order.get(channel["id"], len(order)))
 
     def refresh_mixer(self):
+        """Rebuilds the mixer strips and connects them."""
         strips = self.mixer.set_channels(self.mixer_channels(), bool(self.cfg["mixer"].get("horizontal")))
         if "mixer" in getattr(self, "docks", {}):
             self._apply_dock_limits()
@@ -716,6 +769,7 @@ class MainWindow(QtWidgets.QMainWindow):
             strip.moveRequested.connect(self._move_audio)
 
     def _set_preview_enabled(self, enabled, save=True):
+        """Turns the preview on or off. Off saves resources, streaming and recording keep running."""
         self.cfg["preview"] = bool(enabled)
         self.engine.set_preview_enabled(enabled)
         self.preview.disabled_text = "" if enabled else tr("Preview is off to save resources. "
@@ -728,6 +782,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _set_mixer_horizontal(self, horizontal):
+        """Switches the mixer between vertical and horizontal strips."""
         self.cfg["mixer"]["horizontal"] = bool(horizontal)
         if self.mixer_layout_action.isChecked() != bool(horizontal):
             self.mixer_layout_action.setChecked(bool(horizontal))
@@ -749,10 +804,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _store_mixer_order(self, ids):
+        """Saves the order of the channels. Channels of other scenes keep their place after these."""
         rest = [cid for cid in self.cfg["mixer"].get("order", []) if cid not in ids]
         self.cfg["mixer"]["order"] = ids + rest
 
     def _reorder_audio(self, cid, index):
+        """Moves a channel to a new position after it was dragged."""
         ids = [channel["id"] for channel in self.mixer_channels()]
         if cid not in ids:
             return
@@ -763,6 +820,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _move_audio(self, cid, delta):
+        """Moves a channel one place left or right (up or down when horizontal)."""
         ids = [channel["id"] for channel in self.mixer_channels()]
         if cid not in ids:
             return
@@ -775,16 +833,21 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _current_source(self):
+        """The ID of the selected scene item, or None."""
         item = self.source_list.currentItem()
         return item.data(ID_ROLE) if item else None
 
     def _find(self, sid):
+        """The current scene's item with this ID, or None."""
         for source in self.scene_items():
             if source["id"] == sid:
                 return source
         return None
 
     def _update_context(self):
+        """Updates the bar below the preview for the selected source:
+        name, filter count, and reload for browser sources.
+        """
         source = self.source_of(self._find(self._current_source()))
         if source is None:
             self.context_icon.clear()
@@ -803,6 +866,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.context_reload.setVisible(source["type"] == "browser")
 
     def _switch_scene(self, row):
+        """Switches to the clicked scene with the chosen transition."""
         if self.updating or self.scene_dragging or row < 0 or row == self.cfg["current_scene"]:
             return
         transition = self.cfg["transition"]
@@ -811,6 +875,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _rename_scene(self, item):
+        """Saves a scene's new name. An empty name restores the old one."""
         if self.updating:
             return
         name = item.text().strip()
@@ -824,6 +889,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _source_list_menu(self, pos):
+        """Opens the source menu for the clicked row, or the general one on empty space."""
         row = self.source_list.itemAt(pos)
         if row is None:
             self.source_list.setCurrentItem(None)
@@ -834,6 +900,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._context_menu(sid, self.source_list.viewport().mapToGlobal(pos))
 
     def _scene_menu(self, pos):
+        """The scene list's menu: rename, duplicate, paste, move, remove and add."""
         row = self.scene_list.itemAt(pos)
         menu = QtWidgets.QMenu(self)
         if row is not None:
@@ -859,15 +926,18 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.exec(self.scene_list.viewport().mapToGlobal(pos))
 
     def _scenes_drag_started(self, *_args):
+        """Ignores scene switches while a scene is dragged, Qt changes the current row meanwhile."""
         if not self.updating:
             self.scene_dragging = True
 
     def _scenes_dragged(self, *_args):
+        """Applies the new scene order once Qt has finished moving the row."""
         if self.updating:
             return
         QtCore.QTimer.singleShot(0, self._apply_scene_order)
 
     def _apply_scene_order(self):
+        """Takes over the scene order from the list and keeps the current scene."""
         scenes = self.cfg["scenes"]
         order = [self.scene_list.item(row).data(ID_ROLE) for row in range(self.scene_list.count())]
         if sorted(order) == list(range(len(scenes))):
@@ -893,6 +963,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _remove_scene(self):
+        """Removes the current scene after asking. Sources no other scene uses are removed too.
+        The last scene can't be removed.
+        """
         if len(self.cfg["scenes"]) <= 1:
             return
         index = self.cfg["current_scene"]
@@ -909,12 +982,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _drop_unused(self, source_ids):
+        """Removes sources that no scene uses any more and updates the pipeline."""
         for source_id in source_ids:
             if not self.engine.items_of(source_id):
                 self.cfg["sources"] = [s for s in self.cfg["sources"] if s["id"] != source_id]
             self.engine.sync_source(source_id)
 
     def _duplicate_scene(self):
+        """Copies the current scene after it. The copy shows the same sources, not copies of them."""
         scene = self.scene()
         items = []
         for item in scene["items"]:
@@ -937,6 +1012,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.scene_list.editItem(item)
 
     def _move_scene(self, delta):
+        """Moves the current scene one place up or down."""
         scenes = self.cfg["scenes"]
         index = self.cfg["current_scene"]
         target = index + delta
@@ -948,6 +1024,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _add_audio_source(self, kind):
+        """Adds an audio source to the current scene after picking its device or app."""
         source = {"id": config.new_id(), "type": kind, "name": "", "settings": {}, "filters": [],
                   "kind": AUDIO_KIND[kind], "device": "", "device_label": "", "gain": 0.0, "muted": False,
                   "color": ""}
@@ -961,6 +1038,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._place(source)
 
     def _add_source(self, kind):
+        """Adds a new source to the current scene. Most types open their properties first.
+        Screen and window capture go straight to the portal's picker.
+        """
         if kind in AUDIO_KIND:
             self._add_audio_source(kind)
             return
@@ -989,6 +1069,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 tr("Pick the source in the sharing dialog and allow restoring it – Orbit will not ask again."), 15000)
 
     def _place(self, source, template=None):
+        """Adds an item for the source at the top of the current scene.
+        It takes the position and size of the template, or of another item of the same source,
+        or the source's natural size. Returns the new item.
+        """
         item = {"id": config.new_id(), "source": source["id"], **copy.deepcopy(config.ITEM_DEFAULTS)}
         if template is None:
             template = next(iter(self.engine.items_of(source["id"])), None)
@@ -1003,11 +1087,13 @@ class MainWindow(QtWidgets.QMainWindow):
         return item
 
     def _add_existing(self, source_id):
+        """Adds an existing source to the current scene, see _place()."""
         source = self.engine.find_source(source_id)
         if source is not None:
             self._place(source)
 
     def _fill_existing_menu(self):
+        """Fills the menu of existing sources, sorted by name."""
         self.existing_menu.clear()
         for source in sorted(self.cfg["sources"], key=lambda s: s["name"].lower()):
             self.existing_menu.addAction(icon(TYPE_ICONS.get(source["type"], "image")), source["name"],
@@ -1016,12 +1102,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.existing_menu.addAction(tr("No sources yet")).setEnabled(False)
 
     def _copy_source(self, sid=None):
+        """Copies the scene item, with its position and size, to paste it into another scene."""
         item = self._find(sid or self._current_source())
         if item is not None:
             self.clipboard = copy.deepcopy(item)
             self.statusBar().showMessage(tr("Source copied"), 3000)
 
     def _paste_source(self, duplicate=False):
+        """Pastes the copied item. By default it shows the same source,
+        with duplicate a copy of the source that can be changed separately.
+        """
         if self.clipboard is None:
             return
         source = self.engine.find_source(self.clipboard["source"])
@@ -1038,6 +1128,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._place(source, self.clipboard)
 
     def _rename_source_to(self, sid, name):
+        """Saves a source's new name from the inline editor."""
         source = self.source_of(self._find(sid))
         if source is not None and name.strip():
             source["name"] = name.strip()
@@ -1045,6 +1136,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _rename_source(self, sid=None):
+        """Starts renaming the source in the list, or asks for the name in a dialog."""
         sid = sid or self._current_source()
         source = self.source_of(self._find(sid))
         if source is None:
@@ -1064,6 +1156,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _remove_source(self, sid=None):
+        """Removes the item from the current scene. The source is only removed if no scene uses it any more."""
         sid = sid or self._current_source()
         item = self._find(sid)
         if item is None:
@@ -1075,17 +1168,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _move_source(self, delta, sid=None):
+        """Moves the item one place up or down in the stacking order."""
         sid = sid or self._current_source()
         source = self._find(sid)
         if source is not None:
             self._move_to(sid, self.scene_items().index(source) + delta)
 
     def _sources_dragged(self, *_args):
+        """Applies the new source order once Qt has finished moving the row."""
         if self.updating:
             return
         QtCore.QTimer.singleShot(0, self._apply_drag_order)
 
     def _apply_drag_order(self):
+        """Takes over the stacking order from the list. If the list got out of sync, it's rebuilt instead."""
         order = [self.source_list.item(row).data(ID_ROLE) for row in range(self.source_list.count())]
         items = self.scene_items()
         by_id = {source["id"]: source for source in items}
@@ -1098,6 +1194,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _move_to(self, sid, target):
+        """Moves the item to the position in the stacking order, 0 being the top."""
         items = self.scene_items()
         source = self._find(sid)
         if source is None:
@@ -1110,6 +1207,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _properties(self, sid):
+        """Opens the source's properties. Cancelling restores the old settings.
+        If the source has to be rebuilt, its items are refitted to the new size once it's known.
+        """
         source = self.source_of(self._find(sid))
         if source is None:
             return
@@ -1134,6 +1234,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _transform(self, sid):
+        """Opens the transform dialog for exact position, size and rotation."""
         item = self._find(sid)
         source = self.source_of(item)
         if source is None:
@@ -1146,6 +1247,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _rotate(self, item, degrees):
+        """Rotates the item around its center. A quarter turn swaps width and height."""
         centre_x, centre_y = item["x"] + item["w"] / 2, item["y"] + item["h"] / 2
         if degrees % 180:
             item["w"], item["h"] = item["h"], item["w"]
@@ -1157,11 +1259,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _mirror(self, item):
+        """Mirrors the item horizontally, or back."""
         item["flip"] = not item.get("flip")
         self.engine.apply_layout()
         self.schedule_save()
 
     def _filters(self, sid):
+        """Opens the filters of the source. Audio sources have none."""
         source = self.source_of(self._find(sid))
         if source is None or is_audio(source):
             return
@@ -1172,6 +1276,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _set_visible(self, sid, visible):
+        """Shows or hides the item."""
         source = self._find(sid)
         if source is not None:
             source["visible"] = visible
@@ -1180,6 +1285,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _set_locked(self, sid, locked):
+        """Locks the item's position and size in the preview, or unlocks it."""
         source = self._find(sid)
         if source is not None:
             source["locked"] = locked
@@ -1187,11 +1293,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.schedule_save()
 
     def _source_selected(self, current, _previous):
+        """Highlights the item selected in the list in the preview too."""
         if not self.updating:
             self.preview.select(current.data(ID_ROLE) if current else None)
         self._update_context()
 
     def _select_in_list(self, sid):
+        """Selects the item clicked in the preview in the list too."""
         self.updating = True
         self.source_list.setCurrentItem(None)
         for row in range(self.source_list.count()):
@@ -1202,11 +1310,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_context()
 
     def _on_transformed(self, *_args):
+        """Applies an item's new position or size to the pipeline and saves."""
         self.engine.apply_layout()
         self.preview.update()
         self.schedule_save()
 
     def _natural(self, item):
+        """The source's natural size, swapped if the item is turned sideways.
+        The item's current size if the source's size isn't known yet.
+        """
         natural = self.engine.sizes.get(item["source"])
         if natural is None:
             return item["w"], item["h"]
@@ -1215,6 +1327,12 @@ class MainWindow(QtWidgets.QMainWindow):
         return natural
 
     def _fit(self, source, mode):
+        """Fits the item to the canvas.
+
+        Args:
+            source: The scene item.
+            mode: fit (keep aspect ratio), stretch, center, or reset to the natural size.
+        """
         width, height = self.canvas_size()
         natural = self._natural(source)
         if not natural[0] or not natural[1]:
@@ -1234,6 +1352,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _context_menu(self, sid, position):
+        """The menu for a source in the preview or list: transform, order, edit, copy and paste, add.
+        Locked items and audio sources can't be transformed.
+        """
         menu = QtWidgets.QMenu(self)
         item = self._find(sid)
         source = self.source_of(item)
@@ -1273,6 +1394,7 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.exec(position)
 
     def _size_from(self, item, width, height):
+        """Sets the item's size to the source's size, scaled down to fit the canvas if it's bigger."""
         if int(item.get("rotation", 0)) % 180:
             width, height = height, width
         canvas_w, canvas_h = self.canvas_size()
@@ -1281,6 +1403,9 @@ class MainWindow(QtWidgets.QMainWindow):
         item["h"] = int(round(height * scale))
 
     def _on_source_size(self, sid, width, height):
+        """Sizes new items once their source's size is known, and refits items after the source changed:
+        to the same scale as before, or to the new aspect ratio.
+        """
         if width <= 0 or height <= 0:
             return
         changed = False
@@ -1325,6 +1450,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                         error=message), 60000)
 
     def _shortcut_list(self):
+        """The global shortcuts with their description and suggested keys."""
         items = [
             ("toggle-stream", tr("Start/stop streaming"), "CTRL+SHIFT+F9"),
             ("toggle-record", tr("Start/stop recording"), "CTRL+SHIFT+F10"),
@@ -1336,6 +1462,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return items
 
     def _start_shortcuts(self):
+        """Registers the global shortcuts with the desktop portal."""
         if self.shortcuts is not None:
             self.shortcuts.close()
         self.shortcuts = GlobalShortcuts(self._shortcut_list(), self._on_shortcut, self._on_shortcuts_bound,
@@ -1350,6 +1477,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("Global shortcuts: {error}", error=message), 15000)
 
     def _set_shortcuts_enabled(self, enabled):
+        """Turns the global shortcuts on or off."""
         self.cfg["hotkeys"]["enabled"] = enabled
         self.schedule_save()
         if enabled:
@@ -1359,6 +1487,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.shortcuts = None
 
     def _configure_shortcuts(self):
+        """Opens the desktop's dialog to change the shortcut keys, or explains where to change them."""
         if self.shortcuts is not None and self.shortcuts.configure():
             return
         QtWidgets.QMessageBox.information(
@@ -1367,6 +1496,7 @@ class MainWindow(QtWidgets.QMainWindow):
                "Keyboard → Shortcuts → Orbit Broadcast Studio."))
 
     def _on_shortcut(self, sid):
+        """Runs a pressed global shortcut: stream, record, mute mic or desktop, or switch scene."""
         if sid == "toggle-stream":
             self._toggle_output("stream")
         elif sid == "toggle-record":
@@ -1397,18 +1527,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def set_channel_mute(self, cid, muted):
+        """Mutes or unmutes a channel and updates its strip, e.g. from orbit ctl."""
         self._set_mute(cid, muted)
         strip = self.mixer.strips.get(cid)
         if strip is not None:
             strip.refresh_state()
 
     def set_channel_gain(self, cid, gain):
+        """Sets a channel's volume and updates its strip, e.g. from orbit ctl."""
         self._set_gain(cid, gain)
         strip = self.mixer.strips.get(cid)
         if strip is not None:
             strip.refresh_state()
 
     def switch_scene_to(self, index, cut=False):
+        """Switches to the scene, with the chosen transition or as a cut, e.g. from orbit ctl."""
         if index == self.cfg["current_scene"]:
             return
         self.updating = True
@@ -1421,6 +1554,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _channel(self, cid):
+        """The global audio channel or audio source with this ID, or None."""
         channel = next((channel for channel in self.cfg["audio"] if channel["id"] == cid), None)
         if channel is None:
             source = self.engine.find_source(cid)
@@ -1429,9 +1563,11 @@ class MainWindow(QtWidgets.QMainWindow):
         return channel
 
     def _is_global(self, cid):
+        """Whether the channel is global audio, heard in every scene."""
         return any(channel["id"] == cid for channel in self.cfg["audio"])
 
     def _add_audio(self, kind):
+        """Adds a global audio channel after picking its device."""
         channel = {"id": config.new_id(), "kind": kind, "name": "", "device": "", "gain": 0.0, "muted": False}
         dialog = AudioChannelDialog(channel, self)
         if not dialog.exec():
@@ -1443,6 +1579,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _audio_properties(self, cid):
+        """Opens the properties of an audio channel or source and rebuilds it if its device changed."""
         channel = self._channel(cid)
         if channel is None:
             return
@@ -1459,6 +1596,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _remove_audio(self, cid):
+        """Removes an audio source from the current scene, or a global channel for good."""
         channel = self._channel(cid)
         if channel is None:
             return
@@ -1477,6 +1615,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _toggle_output(self, kind):
+        """Starts or stops streaming or recording and shows an error if starting fails."""
         if self.outputs[kind] is not None:
             self.stop_output(kind)
             return
@@ -1488,6 +1627,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QMessageBox.warning(self, APP_TITLE, error)
 
     def stop_output(self, kind):
+        """Stops streaming or recording. The button shows that it's stopping until the file is closed."""
         running = self.outputs[kind]
         if running is None:
             return
@@ -1497,6 +1637,9 @@ class MainWindow(QtWidgets.QMainWindow):
         running.stop()
 
     def start_output(self, kind):
+        """Starts streaming or recording. Settings can't be changed while it runs.
+        Returns an error message, or None if it started.
+        """
         if self.outputs[kind] is not None:
             return None
         button = self.record_button if kind == "record" else self.stream_button
@@ -1518,6 +1661,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return None
 
     def _set_active(self, button, active):
+        """Shows the button as active or not, e.g. red while recording."""
         button.setProperty("active", "true" if active else "false")
         button.style().unpolish(button)
         button.style().polish(button)
@@ -1525,10 +1669,12 @@ class MainWindow(QtWidgets.QMainWindow):
         button.setIcon(icon(name, "white" if active else None))
 
     def _output_failed(self, kind, message):
+        """Reports that streaming or recording stopped because of an error."""
         label = tr("Recording") if kind == "record" else tr("Stream")
         QtWidgets.QMessageBox.warning(self, label, tr("{what} stopped: {error}", what=label, error=message))
 
     def _output_finished(self, kind):
+        """Resets the button after streaming or recording ended and shows where the recording was saved."""
         output = self.outputs[kind]
         self.outputs[kind] = None
         button = self.record_button if kind == "record" else self.stream_button
@@ -1542,10 +1688,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_status()
 
     def _elapsed(self, output):
+        """How long the output has been running, as hh:mm:ss."""
         seconds = int(time.monotonic() - output.started_monotonic)
         return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
 
     def _update_status(self):
+        """Updates the status bar: live and recording time, CPU usage and the actual frame rate."""
         stream, record = self.outputs["stream"], self.outputs["record"]
         self.live_label.setText(f"● LIVE {self._elapsed(stream)}" if stream else "")
         self.live_label.setVisible(stream is not None)
@@ -1559,6 +1707,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fps_label.setText(f"{fps:.2f} / {self.cfg['video']['fps']:.2f} FPS")
 
     def _open_settings(self):
+        """Opens the settings and applies them. Restarts the pipeline if the canvas or renderer changed."""
         dialog = SettingsDialog(self.cfg, self)
         if not dialog.exec():
             return
@@ -1582,6 +1731,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.preview.update()
 
     def _export_scenes(self):
+        """Exports the scenes and sources as a file, see config.export_scenes()."""
         default = Path.home() / f"Orbit-{tr('Scenes')}-{time.strftime('%Y-%m-%d')}.json"
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, tr("Export scenes …"), str(default),
                                                         tr("Orbit scenes (*.json)"))
@@ -1597,6 +1747,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("Scenes exported to {path}", path=path), 6000)
 
     def _fill_backup_menu(self):
+        """Lists the config backups by date and why they were made."""
         self.backup_menu.clear()
         backups = config.list_backups()
         reasons = {"start": tr("start"), "import": tr("before import")}
@@ -1612,10 +1763,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.backup_menu.addAction(tr("Open backup folder"), self._open_backups)
 
     def _open_backups(self):
+        """Opens the backup folder in the file manager."""
         config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(config.BACKUP_DIR)))
 
     def _import_scenes(self, path=None, title=None):
+        """Imports scenes from a file or a backup and asks whether to replace or add them.
+        The current state is backed up first.
+
+        Args:
+            path: The file, or None to ask for one.
+            title: The backup's label, when restoring a backup.
+        """
         if path is None:
             path, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Import scenes …"), str(Path.home()),
                                                             tr("Orbit scenes (*.json)"))
@@ -1663,11 +1822,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("Scenes imported"), 5000)
 
     def _show_recordings(self):
+        """Opens the recording folder in the file manager."""
         folder = Path(self.cfg["recording"]["path"]).expanduser()
         folder.mkdir(parents=True, exist_ok=True)
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder)))
 
     def _reset_layout(self):
+        """Puts all docks back to the default layout."""
         for dock in self._all_docks():
             dock.setFloating(False)
         self.restoreState(self.default_state)
@@ -1688,10 +1849,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.schedule_save()
 
     def _on_color_scheme(self, _scheme):
+        """Follows the system's light or dark mode when the theme is set to system."""
         if self.cfg["theme"] == "system":
             self.restyle()
 
     def restyle(self):
+        """Applies the theme and redraws all icons in its colors."""
         apply_theme(QtWidgets.QApplication.instance(), self.cfg["theme"])
         for widget in self.findChildren(QtWidgets.QAbstractButton):
             name = widget.property("icon_name")
@@ -1708,6 +1871,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.preview.update()
 
     def set_language(self, code):
+        """Saves the language and offers to restart. Not possible while streaming or recording."""
         if code == self.cfg["language"]:
             return
         self.cfg["language"] = code
@@ -1722,6 +1886,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.close()
 
     def closeEvent(self, event):
+        """Asks before quitting while streaming or recording, then stops them so the file is closed properly.
+        Ends the screen sharing sessions and saves.
+        """
         if any(self.outputs.values()):
             answer = QtWidgets.QMessageBox.question(
                 self, APP_TITLE, tr("Streaming or recording is still running. Stop it and exit?"))

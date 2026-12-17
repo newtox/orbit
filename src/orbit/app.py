@@ -24,6 +24,9 @@ OPTIONAL = {
 
 
 def check():
+    """Prints which GStreamer elements, encoders and optional features are available.
+    Returns 1 if a required element is missing.
+    """
     init_gstreamer()
     from . import browser, filters
 
@@ -59,6 +62,9 @@ def check():
 
 
 def install_glib_pump(app):
+    """Runs the GLib main loop from Qt's event loop, unless Qt already uses GLib.
+    GStreamer's bus and PipeWire portals need it.
+    """
     from PySide6.QtCore import QAbstractEventDispatcher, QTimer
 
     dispatcher = QAbstractEventDispatcher.instance()
@@ -78,6 +84,10 @@ def install_glib_pump(app):
 
 
 def run(argv):
+    """Starts Orbit: checks the GStreamer elements, loads the config (backing it up first),
+    shows the window and starts the hang watchdog and the control socket.
+    After an update the new AppImage replaces this process. Returns the exit code.
+    """
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--autoplay-policy=no-user-gesture-required")
     init_gstreamer()
     from PySide6 import QtGui, QtWidgets

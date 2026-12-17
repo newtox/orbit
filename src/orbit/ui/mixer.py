@@ -12,6 +12,7 @@ PALETTE = ["#8b6cff", "#22c3ff", "#2fd08a", "#ffc94a", "#ff8a3d", "#ef4b5c", "#f
 
 
 def palette_label(color):
+    """The name of a palette color for the color menu."""
     return {
         "#8b6cff": tr("Violet"),
         "#22c3ff": tr("Cyan"),
@@ -25,18 +26,21 @@ def palette_label(color):
 
 
 def channel_title(channel):
+    """The channel's name, or Desktop Audio / Mic/Aux if it has none."""
     if channel.get("name"):
         return channel["name"]
     return tr("Desktop Audio") if channel["kind"] == "output" else tr("Mic/Aux")
 
 
 def channel_device(channel):
+    """The device the channel records from, or its default."""
     if channel.get("device"):
         return channel.get("device_label") or channel["device"]
     return tr("Default output") if channel["kind"] == "output" else tr("Default microphone")
 
 
 def channel_color(channel):
+    """The channel's color, or the default color for outputs or inputs."""
     color = channel.get("color") or ""
     if QtGui.QColor(color).isValid() and color:
         return color
@@ -44,6 +48,7 @@ def channel_color(channel):
 
 
 def swatch(color):
+    """A small rounded color square for the color menu."""
     pixmap = QtGui.QPixmap(16, 16)
     pixmap.fill(QtCore.Qt.GlobalColor.transparent)
     painter = QtGui.QPainter(pixmap)
@@ -156,6 +161,7 @@ class MixerStrip(QtWidgets.QFrame):
         layout.addWidget(self.menu_button)
 
     def _menu(self, parent):
+        """The strip's menu: rename, color, move, properties and remove."""
         menu = QtWidgets.QMenu(parent)
         cid = self.channel["id"]
         menu.addAction(tr("Rename …"), self.title.start_edit)
@@ -185,10 +191,14 @@ class MixerStrip(QtWidgets.QFrame):
             self.colorChanged.emit(self.channel["id"], color.name())
 
     def mousePressEvent(self, event):
+        """Remembers where the left button was pressed, to start dragging the strip."""
         self.press = event.position().toPoint() if event.button() == QtCore.Qt.MouseButton.LeftButton else None
         event.accept()
 
     def mouseMoveEvent(self, event):
+        """Starts dragging the strip to reorder it, once the mouse moved far enough.
+        Cancels a pending rename of the title.
+        """
         if self.press is None or not event.buttons() & QtCore.Qt.MouseButton.LeftButton:
             return
         if (event.position().toPoint() - self.press).manhattanLength() < QtWidgets.QApplication.startDragDistance():
@@ -214,6 +224,9 @@ class MixerStrip(QtWidgets.QFrame):
         self._menu(self).exec(event.globalPos())
 
     def refresh(self):
+        """Updates title, device, color and fader label, e.g. after a rename or theme change.
+        Long texts are shortened with …
+        """
         width = 160 if self.horizontal else 108
         title = channel_title(self.channel)
         self.title.value = title
@@ -235,6 +248,7 @@ class MixerStrip(QtWidgets.QFrame):
         return widget.fontMetrics().elidedText(text, QtCore.Qt.TextElideMode.ElideRight, width)
 
     def _update_label(self, value):
+        """Shows the fader value in dB, or -inf at the bottom."""
         gain = value / 10
         self.gain_label.setText("-inf dB" if gain <= -60 else f"{gain:+.1f} dB")
 
@@ -243,6 +257,7 @@ class MixerStrip(QtWidgets.QFrame):
         self.gainChanged.emit(self.channel["id"], value / 10)
 
     def refresh_state(self):
+        """Updates fader and mute from the config without reporting a change, e.g. after orbit ctl changed them."""
         blockers = [QtCore.QSignalBlocker(self.fader), QtCore.QSignalBlocker(self.mute)]
         self.fader.setValue(round(float(self.channel.get("gain", 0.0)) * 10))
         self.mute.setChecked(bool(self.channel.get("muted")))
@@ -265,6 +280,7 @@ class MixerArea(QtWidgets.QWidget):
         self.line.hide()
 
     def _index(self, position):
+        """The position a dropped strip would go to, from the mouse position."""
         index = 0
         for strip in self.strips:
             centre = strip.geometry().center()
@@ -273,6 +289,7 @@ class MixerArea(QtWidgets.QWidget):
         return index
 
     def _show_line(self, index):
+        """Shows a line where the dragged strip would be dropped."""
         if not self.strips:
             return
         gap = 4
@@ -303,6 +320,7 @@ class MixerArea(QtWidgets.QWidget):
         self.line.hide()
 
     def dropEvent(self, event):
+        """Reports where the strip was dropped. Delayed, so the drag has fully ended before the mixer is rebuilt."""
         self.line.hide()
         if not event.mimeData().hasFormat(MIME):
             return
@@ -312,6 +330,7 @@ class MixerArea(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, lambda: self.dropped.emit(cid, index))
 
     def mousePressEvent(self, event):
+        """Right-click on empty space opens the mixer menu."""
         if event.button() == QtCore.Qt.MouseButton.RightButton:
             self.clicked.emit(event.globalPosition().toPoint())
             event.accept()
@@ -342,6 +361,7 @@ class MixerPanel(QtWidgets.QWidget):
         self.meter_timer.start()
 
     def _new_container(self):
+        """Replaces the strip container with an empty one. Returns its layout."""
         old = self.scroll.takeWidget()
         if old is not None:
             old.hide()
@@ -358,6 +378,7 @@ class MixerPanel(QtWidgets.QWidget):
         return layout
 
     def show_add_menu(self, position):
+        """The mixer menu, to switch between vertical and horizontal strips."""
         menu = QtWidgets.QMenu(self)
         layout = menu.addAction(tr("Horizontal layout"))
         layout.setCheckable(True)
@@ -366,6 +387,9 @@ class MixerPanel(QtWidgets.QWidget):
         menu.exec(position)
 
     def set_channels(self, channels, horizontal=None):
+        """Rebuilds the strips for the channels, or shows a hint if there are none.
+        Returns the strips by channel ID.
+        """
         if horizontal is not None:
             self.horizontal = horizontal
         self.strips = {}
@@ -392,12 +416,14 @@ class MixerPanel(QtWidgets.QWidget):
         return self.strips
 
     def minimum_width(self):
+        """The width the mixer dock needs: up to four vertical strips, or a fixed width horizontally."""
         if self.horizontal:
             return 540
         shown = min(max(1, len(self.strips)), 4)
         return shown * 124 + (shown - 1) * 8 + 34
 
     def _dropped(self, cid, index):
+        """Requests the new position of a dragged strip, corrected for the strip leaving its old place."""
         order = list(self.strips)
         if cid not in order:
             return
@@ -408,14 +434,17 @@ class MixerPanel(QtWidgets.QWidget):
             self.reorderRequested.emit(cid, index)
 
     def push(self, cid, peaks):
+        """Passes level peaks to the channel's meter."""
         strip = self.strips.get(cid)
         if strip is not None:
             strip.meter.push(peaks)
 
     def _tick(self):
+        """Redraws all meters, about 30 times a second."""
         for strip in self.strips.values():
             strip.meter.tick()
 
     def restyle(self):
+        """Redraws the strips in the current theme's colors."""
         for strip in self.strips.values():
             strip.refresh()

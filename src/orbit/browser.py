@@ -16,10 +16,14 @@ _profile = None
 
 
 def available():
+    """Whether browser sources can be used, which needs QtWebEngine."""
     return QWebEngineView is not None
 
 
 def profile():
+    """The shared browser profile. It keeps cookies, so logins to Twitch or YouTube stay.
+    The QtWebEngine part is removed from the user agent, because some sites block it.
+    """
     global _profile
     if _profile is None:
         _profile = QWebEngineProfile("orbit")
@@ -44,6 +48,7 @@ LOGIN_HOSTS = (
 
 
 def is_login(url):
+    """Whether the URL is a Google, YouTube or Twitch login page."""
     host = url.host().lower()
     if any(host == name or host.endswith("." + name) for name in LOGIN_HOSTS):
         return True
@@ -59,6 +64,9 @@ class PopupPage(QObject):
         self.page.windowCloseRequested.connect(self._close)
 
     def _route(self, url):
+        """Decides where a popup goes: login pages open in their own window,
+        anything else in the normal browser.
+        """
         if self.window is not None or not url.isValid() or url.isEmpty():
             return
         if is_login(url):
@@ -75,6 +83,7 @@ class PopupPage(QObject):
         self.deleteLater()
 
     def _close(self):
+        """Closes the popup when the page asks for it."""
         if self.window is not None:
             self.window.close()
         else:
@@ -82,6 +91,7 @@ class PopupPage(QObject):
 
 
 def _dock_page_class():
+    """A page class whose popups go through PopupPage. Built lazily, because QtWebEngine may be missing."""
     class DockPage(QWebEnginePage):
         def createWindow(self, _type):
             return PopupPage(self.parent()).page
@@ -90,6 +100,7 @@ def _dock_page_class():
 
 
 def dock_view(url, parent=None):
+    """A browser view for a dock, e.g. a Twitch chat, using the shared profile."""
     view = QWebEngineView(parent)
     page = _dock_page_class()(profile(), view)
     view.setPage(page)
@@ -99,6 +110,7 @@ def dock_view(url, parent=None):
 
 
 def resolve_url(text):
+    """Turns the text into a URL. Existing local paths become file URLs."""
     text = (text or "").strip()
     path = Path(text).expanduser()
     if text and not text.startswith(("http://", "https://", "file://")) and path.exists():
@@ -107,6 +119,7 @@ def resolve_url(text):
 
 
 def _css_script(css):
+    """A script that adds the CSS to every page once it's loaded, e.g. to make the background transparent."""
     script = QWebEngineScript()
     script.setName("orbit-css")
     script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
@@ -147,9 +160,11 @@ class BrowserFeed(QObject):
         self.timer.start()
 
     def reload(self):
+        """Reloads the page."""
         self.view.reload()
 
     def push(self):
+        """Grabs the page as an image and pushes it into the pipeline as a video frame, at the source's frame rate."""
         image = self.view.grab().toImage()
         if image.isNull():
             return
@@ -163,6 +178,7 @@ class BrowserFeed(QObject):
         self.appsrc.emit("push-buffer", Gst.Buffer.new_wrapped(data))
 
     def stop(self):
+        """Stops grabbing and unloads the page, so its audio and scripts stop too."""
         self.timer.stop()
         self.view.setUrl(QUrl("about:blank"))
         self.view.hide()

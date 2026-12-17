@@ -53,10 +53,14 @@ GLOBAL_AUDIO_IDS = ("desktop", "mic")
 
 
 def new_id():
+    """A short random ID for sources, items and audio channels."""
     return uuid.uuid4().hex[:10]
 
 
 def merge(base, data):
+    """Merges the stored config over the defaults, recursively.
+    Keys the defaults don't have are kept, missing ones get the default.
+    """
     if isinstance(base, dict) and isinstance(data, dict):
         out = {}
         for key, value in base.items():
@@ -69,6 +73,9 @@ def merge(base, data):
 
 
 def migrate(data):
+    """Converts configs from older versions: the old audio settings, scenes with their own sources
+    and extra audio channels, see migrate_scenes() and migrate_audio_channels().
+    """
     audio = data.get("audio")
     if isinstance(audio, dict):
         channels = []
@@ -86,6 +93,9 @@ def migrate(data):
 
 
 def migrate_audio_channels(data):
+    """Turns extra audio channels from older versions into audio sources in every scene.
+    Only desktop audio and the microphone stay global channels.
+    """
     audio = data.get("audio")
     if not isinstance(audio, list):
         return data
@@ -118,6 +128,9 @@ def migrate_audio_channels(data):
 
 
 def migrate_scenes(data):
+    """Turns scenes from older versions, which had their own sources, into items
+    that point to shared sources.
+    """
     scenes = data.get("scenes")
     if not isinstance(scenes, list):
         return data
@@ -146,6 +159,9 @@ def migrate_scenes(data):
 
 
 def normalize(cfg):
+    """Fills in missing fields and drops what doesn't fit: items whose source is gone,
+    sources no scene uses, and a current scene out of range.
+    """
     if not cfg["scenes"]:
         cfg["scenes"] = copy.deepcopy(DEFAULTS["scenes"])
     for source in cfg["sources"]:
@@ -178,6 +194,7 @@ def normalize(cfg):
 
 
 def read_raw():
+    """The config file as it is, or an empty dict if it's missing or broken."""
     try:
         return json.loads(CONFIG_FILE.read_text("utf-8"))
     except (OSError, ValueError):
@@ -185,15 +202,20 @@ def read_raw():
 
 
 def load():
+    """Loads the config: migrated, merged over the defaults and normalized."""
     return normalize(merge(DEFAULTS, migrate(read_raw())))
 
 
 def load_language():
+    """The stored language, needed before the window is built."""
     value = read_raw().get("language", "")
     return value if isinstance(value, str) else ""
 
 
 def save(cfg):
+    """Saves the config, only readable by the user because it holds the stream key.
+    Writes to a temporary file first, so a crash can't leave a half-written config.
+    """
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG_FILE.with_suffix(".json.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -208,6 +230,9 @@ EXPORT_FORMAT = "orbit-scenes"
 
 
 def backup(reason="start"):
+    """Copies the config into the backup folder and keeps only the newest backups.
+    Returns the backup's path, or None if there's no config yet.
+    """
     if not CONFIG_FILE.exists():
         return None
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -227,12 +252,14 @@ def backup(reason="start"):
 
 
 def list_backups():
+    """The config backups, newest first."""
     if not BACKUP_DIR.is_dir():
         return []
     return sorted(BACKUP_DIR.glob("config_*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
 
 
 def scene_collection(cfg):
+    """The scenes and sources for exporting, without the screen sharing tokens that only work on this computer."""
     sources = copy.deepcopy(cfg["sources"])
     for source in sources:
         source.get("settings", {}).pop("restore_token", None)
@@ -247,10 +274,19 @@ def scene_collection(cfg):
 
 
 def export_scenes(cfg, path):
+    """Saves the scenes and sources as a file, see scene_collection()."""
     Path(path).write_text(json.dumps(scene_collection(cfg), indent=2, ensure_ascii=False), "utf-8")
 
 
 def read_scenes(path):
+    """Reads scenes and sources from an export file and normalizes them.
+
+    Returns:
+        A dict with sources, scenes and current_scene.
+
+    Raises:
+        ValueError: If the file can't be read or has no scenes.
+    """
     try:
         data = json.loads(Path(path).read_text("utf-8"))
     except (OSError, ValueError) as exc:
@@ -263,6 +299,9 @@ def read_scenes(path):
 
 
 def merge_scenes(cfg, collection):
+    """Adds imported scenes and sources to the config. IDs that are already taken get new ones,
+    names that are taken get a number. Returns the added scenes.
+    """
     taken_sources = {source["id"] for source in cfg["sources"]}
     taken_items = {item["id"] for scene in cfg["scenes"] for item in scene["items"]}
     names = {scene["name"] for scene in cfg["scenes"]}
@@ -294,6 +333,7 @@ def merge_scenes(cfg, collection):
 
 
 def replace_scenes(cfg, collection):
+    """Replaces all scenes and sources with the imported ones."""
     cfg["sources"] = copy.deepcopy(collection["sources"])
     cfg["scenes"] = copy.deepcopy(collection["scenes"])
     cfg["current_scene"] = min(max(0, int(collection.get("current_scene", 0))), len(cfg["scenes"]) - 1)

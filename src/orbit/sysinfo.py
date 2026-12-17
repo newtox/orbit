@@ -12,6 +12,7 @@ class CpuMeter:
         return time.monotonic(), times.user + times.system
 
     def percent(self):
+        """Orbit's CPU usage since the last call, in percent of all cores."""
         now = self._sample()
         wall = now[0] - self.last[0]
         used = now[1] - self.last[1]

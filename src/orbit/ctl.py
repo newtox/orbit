@@ -6,6 +6,7 @@ from .i18n import tr
 
 
 def _parser(prog, description, epilog=None):
+    """An argument parser with translated help texts and section titles."""
     parser = argparse.ArgumentParser(
         prog=prog,
         description=textwrap.fill(description, 78),
@@ -20,10 +21,12 @@ def _parser(prog, description, epilog=None):
 
 
 def _examples(*lines):
+    """The examples block for a command's help."""
     return tr("Examples:") + "\n" + "\n".join(f"  {line}" for line in lines)
 
 
 def build_parser():
+    """The parser for orbit ctl and its commands, each with a description and examples."""
     parser = _parser(
         "orbit ctl",
         tr("Control a running Orbit from the terminal. Works even when the Orbit window no longer "
@@ -106,6 +109,11 @@ def build_parser():
 
 
 def main(argv):
+    """Sends the command to the running Orbit and prints its answer.
+
+    Returns:
+        0 on success, 1 if Orbit rejected the command, 2 if it isn't running or doesn't answer.
+    """
     from .control import request
 
     parser = build_parser()

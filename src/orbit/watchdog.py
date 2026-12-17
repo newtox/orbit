@@ -14,6 +14,7 @@ KEEP = 10
 
 
 def prune(folder, keep=KEEP):
+    """Keeps only the newest hang reports."""
     files = sorted(folder.glob("hang-*.txt"), key=lambda path: path.stat().st_mtime, reverse=True)
     for path in files[keep:]:
         try:
@@ -23,6 +24,17 @@ def prune(folder, keep=KEEP):
 
 
 def write_dump(folder, stalled, started, path=None):
+    """Writes a hang report with the stack of every thread, so a freeze can be traced.
+
+    Args:
+        folder: Where reports go.
+        stalled: How long the main thread hasn't responded, in seconds.
+        started: When Orbit started, from time.monotonic().
+        path: Append to this report instead of starting a new one.
+
+    Returns:
+        The report's path.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     if path is None:
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -65,9 +77,13 @@ class Watchdog(QObject):
         self.timer.stop()
 
     def _tick(self):
+        """Heartbeat from the main thread. If it stops, the main thread hangs."""
         self.beat = time.monotonic()
 
     def _watch(self):
+        """Checks the heartbeat every second from its own thread. Writes a report once the main thread
+        has hung for threshold seconds and a second one after again seconds, then notes when it responds again.
+        """
         while self.running:
             time.sleep(1.0)
             stalled = time.monotonic() - self.beat
@@ -87,6 +103,7 @@ class Watchdog(QObject):
                 self.dumps += 1
 
     def _note(self, text):
+        """Appends a line to the current hang report."""
         try:
             with open(self.path, "a", encoding="utf-8") as handle:
                 handle.write(text)

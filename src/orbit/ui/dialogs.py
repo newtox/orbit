@@ -39,12 +39,14 @@ class ColorButton(QPushButton):
         self._paint()
 
     def _paint(self):
+        """Shows the color as the button's background, with readable text on top."""
         color = QColor(self.value)
         self.setText(color.name(QColor.NameFormat.HexArgb))
         text = "#000" if color.lightness() > 128 else "#fff"
         self.setStyleSheet(f"background:{color.name()};color:{text};border-radius:9px;padding:6px 12px;")
 
     def _pick(self):
+        """Lets the user pick a color, with transparency."""
         color = QColorDialog.getColor(QColor(self.value), self, tr("Choose color"),
                                       QColorDialog.ColorDialogOption.ShowAlphaChannel)
         if color.isValid():
@@ -53,6 +55,12 @@ class ColorButton(QPushButton):
 
 
 def measure_text(settings):
+    """The size a text source needs for its text in the chosen font, including padding,
+    rounded to even numbers.
+
+    Returns:
+        The width and height in pixels.
+    """
     font = QFont(settings.get("family", "Sans"))
     font.setPixelSize(int(settings.get("size", 48)))
     font.setBold(bool(settings.get("bold")))
@@ -67,6 +75,7 @@ def measure_text(settings):
 
 
 def _row(*widgets):
+    """Puts the widgets next to each other in one form row."""
     holder = QWidget()
     layout = QHBoxLayout(holder)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -76,6 +85,7 @@ def _row(*widgets):
 
 
 def _buttons(dialog, layout):
+    """Adds OK and Cancel to the dialog and gives it a fixed size."""
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
     buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("OK"))
     buttons.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
@@ -89,10 +99,12 @@ def _buttons(dialog, layout):
 
 
 def _without_controls(settings):
+    """The settings without the camera controls, which are applied live and don't need a rebuild."""
     return {key: value for key, value in settings.items() if key != "controls"}
 
 
 def _spin(low, high, value, suffix=""):
+    """A spin box with range, value and an optional unit."""
     box = QSpinBox()
     box.setRange(low, high)
     box.setValue(int(value))
@@ -121,6 +133,7 @@ class SourceDialog(QDialog):
         _buttons(self, layout)
 
     def _build_screen(self, form):
+        """The options for screen and window capture: cursor, and whether to pick another source."""
         self.cursor = QCheckBox(tr("Capture mouse cursor"))
         self.cursor.setChecked(bool(self.settings.get("cursor", True)))
         form.addRow(self.cursor)
@@ -163,6 +176,9 @@ class SourceDialog(QDialog):
             self.url.setText(path)
 
     def _build_webcam(self, form):
+        """The options for a camera: device, camera controls, resolution and frame rate.
+        A saved camera that isn't connected stays in the list, marked as unavailable.
+        """
         self.device = QComboBox()
         self.device.addItem(tr("Default"), ("", ""))
         for device in list_devices("Video/Source"):
@@ -195,12 +211,15 @@ class SourceDialog(QDialog):
         form.addRow(tr("FPS"), self.fps)
 
     def _device_path(self):
+        """The device file of the selected camera, or an empty string for the default."""
         return str(self.device.currentData()[1] or "").removeprefix("v4l2:")
 
     def _device_changed(self, _index):
+        """The camera controls belong to one camera, so they're reset when another is picked."""
         self.controls = {}
 
     def _camera_settings(self):
+        """Opens the camera controls of the selected camera. Their changes apply at once."""
         path = self._device_path()
         if not v4l2.is_device(path):
             QMessageBox.information(self, tr("Camera settings"), tr("Choose a specific device first."))
@@ -218,6 +237,7 @@ class SourceDialog(QDialog):
             self.controls = dialog.values
 
     def reject(self):
+        """Cancelling puts camera controls that were changed back to their saved values."""
         if self.item["type"] == "webcam" and self.controls != self.saved_controls:
             restore = {cid: self.saved_controls.get(cid, default) for cid, default in self.control_defaults.items()}
             v4l2.apply(self.camera_path, restore)
@@ -263,6 +283,9 @@ class SourceDialog(QDialog):
         form.addRow(tr("Color"), self.color)
 
     def apply(self):
+        """Writes the dialog's values to the source. Text sources are resized to fit their text.
+        Returns whether the source has to be rebuilt.
+        """
         self.item["name"] = self.name.text().strip() or self.item["name"]
         kind = self.item["type"]
         settings = self.settings
@@ -352,6 +375,9 @@ class AudioChannelDialog(QDialog):
         _buttons(self, layout)
 
     def apply(self):
+        """Writes name and device to the channel, with a label for the device to show later.
+        Returns whether the device changed, which needs a rebuild.
+        """
         changed = self.device.currentData() != self.channel.get("device", "")
         self.channel["name"] = self.name.text().strip()
         self.channel["device"] = self.device.currentData() or ""
@@ -381,6 +407,7 @@ class SettingsDialog(QDialog):
     GLOBAL_AUDIO = (("desktop", "output"), ("mic", "input"))
 
     def _audio_tab(self):
+        """The tab for the global audio: desktop audio and microphone, each off, default or a device."""
         widget, form = self._form()
         self.global_audio = {}
         for cid, kind in self.GLOBAL_AUDIO:
@@ -408,6 +435,7 @@ class SettingsDialog(QDialog):
         return widget
 
     def apply_audio(self):
+        """Adds, removes or changes the global audio channels. Returns the IDs of the ones that changed."""
         changed = []
         for cid, (kind, box) in self.global_audio.items():
             device = box.currentData()
@@ -428,6 +456,11 @@ class SettingsDialog(QDialog):
         return changed
 
     def _form(self):
+        """A tab page with a form layout.
+
+        Returns:
+            The page and its form.
+        """
         widget = QWidget()
         form = QFormLayout(widget)
         form.setContentsMargins(14, 14, 14, 14)
@@ -435,6 +468,7 @@ class SettingsDialog(QDialog):
         return widget, form
 
     def _encoder_box(self, current):
+        """A list of the installed H.264 encoders with Automatic first, or a hint if there are none."""
         box = QComboBox()
         available = encoders.available_video()
         if not available:
@@ -537,11 +571,15 @@ class SettingsDialog(QDialog):
         return widget
 
     def _service_changed(self):
+        """Fills in the server of the chosen streaming service."""
         url = self.service.currentData()
         if url:
             self.server.setText(url)
 
     def apply(self):
+        """Writes video, recording and stream settings to the config. Sizes are rounded to even numbers.
+        Returns whether the pipeline has to restart for the new canvas size, frame rate or renderer.
+        """
         restart = False
         video = self.cfg["video"]
         try:

@@ -13,6 +13,7 @@ class Fader(QtWidgets.QSlider):
         self.setPageStep(30)
 
     def mouseDoubleClickEvent(self, _event):
+        """Double-clicking puts the fader back to its reset value, usually 0 dB."""
         self.setValue(self.reset)
 
 
@@ -30,11 +31,13 @@ class Meter(QtWidgets.QWidget):
         self.peaks = [-90.0, -90.0]
 
     def push(self, values):
+        """Collects the peaks in dB from a level message until the next tick()."""
         for i in range(2):
             db = values[min(i, len(values) - 1)] if values else -90.0
             self.peaks[i] = max(self.peaks[i], db)
 
     def tick(self):
+        """Shows the collected peaks. The meter jumps up at once and falls back slowly."""
         for i in range(2):
             target = self.peaks[i]
             self.levels[i] = target if target > self.levels[i] else max(target, self.levels[i] - 1.8)
@@ -87,15 +90,20 @@ class EditableLabel(QtWidgets.QLabel):
         self.timer.timeout.connect(self._maybe_edit)
 
     def mousePressEvent(self, event):
+        """A single click starts editing after the double-click time, if armed() allows it.
+        The click is passed on, so the row still gets selected.
+        """
         if event.button() == QtCore.Qt.MouseButton.LeftButton and self.armed():
             self.timer.start()
         event.ignore()
 
     def mouseDoubleClickEvent(self, event):
+        """A double click cancels the pending edit and is passed on, e.g. to open the properties."""
         self.timer.stop()
         event.ignore()
 
     def _maybe_edit(self):
+        """Starts editing, unless the mouse is pressed or has left the label, e.g. because it's being dragged."""
         if QtWidgets.QApplication.mouseButtons() != QtCore.Qt.MouseButton.NoButton:
             return
         if not self.rect().contains(self.mapFromGlobal(QtGui.QCursor.pos())):
@@ -103,6 +111,7 @@ class EditableLabel(QtWidgets.QLabel):
         self.start_edit()
 
     def start_edit(self):
+        """Puts a line edit over the label with the current text selected."""
         if self.editor is not None or self.parentWidget() is None:
             return
         editor = QtWidgets.QLineEdit(self.value, self.parentWidget())
@@ -116,6 +125,7 @@ class EditableLabel(QtWidgets.QLabel):
         editor.selectAll()
 
     def eventFilter(self, watched, event):
+        """Escape cancels editing."""
         if watched is self.editor and event.type() == QtCore.QEvent.Type.KeyPress \
                 and event.key() == QtCore.Qt.Key.Key_Escape:
             self._finish(False)
@@ -123,6 +133,7 @@ class EditableLabel(QtWidgets.QLabel):
         return super().eventFilter(watched, event)
 
     def _finish(self, commit):
+        """Removes the line edit and reports the new text, if it was confirmed and changed."""
         editor, self.editor = self.editor, None
         if editor is None:
             return
@@ -134,6 +145,7 @@ class EditableLabel(QtWidgets.QLabel):
 
 
 def tool(name, tip, slot=None, object_name="flat", checkable=False):
+    """A small flat tool button with an icon and tooltip. The icon name is stored for redrawing it in another theme."""
     button = QtWidgets.QToolButton()
     button.setObjectName(object_name)
     button.setIcon(icon(name))
@@ -148,6 +160,11 @@ def tool(name, tip, slot=None, object_name="flat", checkable=False):
 
 
 def card(layout_class=QtWidgets.QVBoxLayout, object_name="card", margins=(8, 8, 8, 8)):
+    """A frame styled as a card, with its layout.
+
+    Returns:
+        The frame and its layout.
+    """
     frame = QtWidgets.QFrame()
     frame.setObjectName(object_name)
     layout = layout_class(frame)

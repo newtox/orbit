@@ -36,6 +36,9 @@ class AudioMonitor:
         self.format = None
 
     def on_level_buffer(self, pad, info):
+        """Measures the channel's peak from every fifth buffer, in the streaming thread.
+        The peak is held for a second, so short spikes stay visible in orbit ctl.
+        """
         self.count += 1
         if self.count % 5:
             return Gst.PadProbeReturn.OK
@@ -63,6 +66,7 @@ class AudioMonitor:
         return Gst.PadProbeReturn.OK
 
     def on_mixer_buffer(self, pad, info):
+        """Notes when the channel's audio last reached the mixer and how late it was against the pipeline clock."""
         now = time.monotonic()
         self.last_buffer = now
         pipeline = self.engine.pipeline
@@ -86,6 +90,9 @@ class AudioMonitor:
         return Gst.PadProbeReturn.OK
 
     def problem(self, now):
+        """What's wrong with the channel, as a message, or None if it's fine.
+        Reports when no audio arrives any more or it has been too late for a while.
+        """
         if now - self.created < AUDIO_SILENT_AFTER:
             return None
         if self.last_buffer is None or now - self.last_buffer > AUDIO_SILENT_AFTER:
@@ -95,6 +102,7 @@ class AudioMonitor:
         return None
 
     def status(self):
+        """The channel's state for orbit ctl: when audio last arrived, its peak and how late it is."""
         now = time.monotonic()
         age = None if self.last_buffer is None else now - self.last_buffer
         peak = self.peak if self.peak is not None and now - self.peak_at < 3 else None
@@ -178,13 +186,21 @@ class Engine(QObject):
         self.audio_timer.timeout.connect(self._supervise_audio)
 
     def gpu(self):
+        """Whether the canvas is mixed on the GPU. Falls back to the CPU if OpenGL failed."""
         return self.cfg["video"].get("renderer", "cpu") == "gpu" and not self.force_cpu
 
     def canvas(self):
+        """The canvas width, height and frame rate."""
         video = self.cfg["video"]
         return int(video["width"]), int(video["height"]), int(video["fps"])
 
     def start(self):
+        """Builds and starts the pipeline, then adds the audio channels and sources.
+        If the GPU renderer can't start, it retries on the CPU.
+
+        Raises:
+            PipelineError: If the pipeline can't be started at all.
+        """
         self._build()
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             if self.gpu():
@@ -198,6 +214,7 @@ class Engine(QObject):
         self._populate()
 
     def _populate(self):
+        """Adds the audio channels and every source used in a scene, and applies the layout."""
         self.audio_timer.start()
         for channel in self.cfg["audio"]:
             self.add_audio(channel)
@@ -207,6 +224,10 @@ class Engine(QObject):
         self.apply_layout()
 
     def stop(self, close_portals=False):
+        """Stops the pipeline and drops all sources and channels.
+        With close_portals, the screen sharing sessions and app sinks are ended too,
+        otherwise they're kept for a quick restart.
+        """
         self._end_transition()
         self.audio_timer.stop()
         self.audio_wanted.clear()
@@ -238,16 +259,19 @@ class Engine(QObject):
                 self.portal_busy = None
 
     def restart(self):
+        """Rebuilds the pipeline, e.g. after the canvas size changed."""
         self.stop()
         self.start()
 
     def find_source(self, source_id):
+        """The source with this ID, or None."""
         for source in self.cfg["sources"]:
             if source["id"] == source_id:
                 return source
         return None
 
     def find_item(self, item_id):
+        """The scene item with this ID in any scene, or None."""
         for scene in self.cfg["scenes"]:
             for item in scene["items"]:
                 if item["id"] == item_id:
@@ -255,14 +279,17 @@ class Engine(QObject):
         return None
 
     def items_of(self, source_id):
+        """All scene items that show this source, in any scene."""
         return [item for scene in self.cfg["scenes"] for item in scene["items"] if item["source"] == source_id]
 
     def add_output(self, output):
+        """Starts feeding frames and audio to a stream or recording."""
         with self.lock:
             self.outputs.append(output)
         self._update_out_valve()
 
     def remove_output(self, output):
+        """Stops feeding the output. Without outputs, no frames are encoded."""
         with self.lock:
             if output in self.outputs:
                 self.outputs.remove(output)
@@ -273,6 +300,7 @@ class Engine(QObject):
         return f"video/x-raw,format=RGBx,width={width},height={height},pixel-aspect-ratio=1/1"
 
     def set_preview_size(self, width, height):
+        """Scales the preview to fit the widget, at most the canvas size, with even sizes."""
         canvas_w, canvas_h, _ = self.canvas()
         scale = min(1.0, width / canvas_w, height / canvas_h)
         size = (max(2, int(canvas_w * scale) // 2 * 2), max(2, int(canvas_h * scale) // 2 * 2))
@@ -283,6 +311,10 @@ class Engine(QObject):
             self.preview_caps.set_property("caps", Gst.Caps.from_string(self._preview_caps_string()))
 
     def _build(self):
+        """Builds the main pipeline: a black background and the compositor (GPU or CPU),
+        split into a scaled preview and the full-size output for streaming and recording,
+        plus an audio mixer that always has silence in it, so audio flows without channels too.
+        """
         width, height, fps = self.canvas()
         canvas_w, canvas_h = self.preview_size
         scale = min(1.0, canvas_w / width, canvas_h / height)
@@ -364,15 +396,18 @@ class Engine(QObject):
         self.out_valve = out_valve
 
     def _count_frame(self, _pad, _info):
+        """Counts mixed frames, for the FPS display."""
         self.frames += 1
         return Gst.PadProbeReturn.OK
 
     def set_preview_enabled(self, enabled):
+        """Turns the preview on or off. Off saves the CPU time for scaling and drawing it."""
         self.preview_enabled = bool(enabled)
         if self.preview_valve is not None:
             self.preview_valve.set_property("drop", not self.preview_enabled)
 
     def _update_out_valve(self):
+        """Only lets frames through to the encoders while there is an output."""
         with self.lock:
             idle = not self.outputs
         if self.out_valve is not None:
@@ -387,6 +422,7 @@ class Engine(QObject):
         return Gst.PadProbeReturn.OK
 
     def _on_preview(self, sink):
+        """Turns a preview frame into a QImage for the preview widget. Runs in the streaming thread."""
         sample = sink.emit("pull-sample")
         if sample is None:
             return Gst.FlowReturn.OK
@@ -405,6 +441,7 @@ class Engine(QObject):
         return Gst.FlowReturn.OK
 
     def _on_video_out(self, sink):
+        """Hands a mixed frame to every running output."""
         sample = sink.emit("pull-sample")
         if sample is not None:
             with self.lock:
@@ -414,6 +451,7 @@ class Engine(QObject):
         return Gst.FlowReturn.OK
 
     def _on_audio_out(self, sink):
+        """Hands mixed audio to every running output."""
         sample = sink.emit("pull-sample")
         if sample is not None:
             with self.lock:
@@ -423,6 +461,9 @@ class Engine(QObject):
         return Gst.FlowReturn.OK
 
     def sync_source(self, source_id):
+        """Brings the pipeline in line with the source after its scene items changed:
+        adds it, removes it if no scene uses it, or updates its branches.
+        """
         source = self.find_source(source_id)
         if source is None or not self.items_of(source_id):
             self.remove_source(source_id)
@@ -435,6 +476,9 @@ class Engine(QObject):
         self.apply_layout()
 
     def add_source(self, source):
+        """Adds a source to the pipeline. Screen and window captures wait for the portal one at a time.
+        A source that's still shutting down is added once it's gone. A camera can only be used by one source.
+        """
         if self.pipeline is None:
             return
         sid = source["id"]
@@ -476,6 +520,7 @@ class Engine(QObject):
             self.sourceFailed.emit(sid, str(exc))
 
     def _camera_holder(self, source):
+        """The other source that already uses this camera, or None."""
         device = source["settings"].get("device", "")
         path = source["settings"].get("path", "")
         for sid in self.runtimes:
@@ -489,12 +534,14 @@ class Engine(QObject):
         return None
 
     def _add_when_free(self, source):
+        """Adds the source after its old bin has shut down, if it's still wanted."""
         sid = source["id"]
         if self.find_source(sid) is source and sid not in self.runtimes and self.items_of(sid):
             self.add_source(source)
             self.apply_layout()
 
     def remove_source(self, sid):
+        """Removes the source from the pipeline and ends its screen sharing session and audio."""
         if (sid in self.audio or sid in self.audio_wanted) and sid not in {c["id"] for c in self.cfg["audio"]}:
             self.forget_audio(sid)
         self.sizes.pop(sid, None)
@@ -509,12 +556,14 @@ class Engine(QObject):
         self._detach(sid)
 
     def rebuild_source(self, source):
+        """Rebuilds the source from scratch, e.g. after its settings changed."""
         self.remove_source(source["id"])
         if self.items_of(source["id"]):
             self.add_source(source)
         self.apply_layout()
 
     def update_filters(self, source):
+        """Applies changed filter parameters to the running source."""
         runtime = self.runtimes.get(source["id"])
         if runtime is not None:
             for flt in filters.active(source):
@@ -522,11 +571,17 @@ class Engine(QObject):
         self.apply_layout()
 
     def reload_browser(self, sid):
+        """Reloads the browser source's page."""
         runtime = self.runtimes.get(sid)
         if runtime is not None and runtime.feed is not None:
             runtime.feed.reload()
 
     def _attach_browser(self, source):
+        """Adds a browser source: its page is grabbed into an appsrc at up to the canvas frame rate.
+
+        Raises:
+            PipelineError: If QtWebEngine is missing.
+        """
         if not browser.available():
             raise PipelineError(tr("Browser sources need QtWebEngine (python3-pyside6 with WebEngine)."))
         settings = source["settings"]
@@ -536,6 +591,7 @@ class Engine(QObject):
         self._attach(source["id"], bin_, feed, source)
 
     def _next_portal(self):
+        """Starts the next screen sharing request. The portal shows one picker at a time."""
         if self.portal_busy is not None or not self.portal_queue:
             return
         source = self.portal_queue.pop(0)
@@ -552,6 +608,7 @@ class Engine(QObject):
         request.start()
 
     def _portal_done(self, request, token):
+        """Adds the shared screen or window and saves the restore token, so the picker can be skipped next time."""
         if self.portal_busy is request:
             self.portal_busy = None
         source = self.find_source(request.sid)
@@ -568,12 +625,14 @@ class Engine(QObject):
         self._next_portal()
 
     def _portal_failed(self, request, message, _cancelled):
+        """Reports a failed or cancelled screen sharing request and goes on with the next one."""
         if self.portal_busy is request:
             self.portal_busy = None
         self.sourceFailed.emit(request.sid, message)
         self._next_portal()
 
     def _attach_pipewire(self, source, portal):
+        """Adds the shared stream to the pipeline, with its own copy of the PipeWire fd."""
         try:
             self._attach(source["id"], sources.pipewire_bin(source["id"], os.dup(portal.fd), portal.node_id),
                          source=source)
@@ -581,6 +640,11 @@ class Engine(QObject):
             self.sourceFailed.emit(source["id"], str(exc))
 
     def _attach(self, sid, bin_, feed=None, source=None):
+        """Adds a source bin with its filters, ends it in a tee and gives each scene item its own branch.
+
+        Raises:
+            PipelineError: If the bin can't start.
+        """
         if sid in self.runtimes:
             self._detach(sid)
         states = {}
@@ -599,6 +663,7 @@ class Engine(QObject):
         self._sync_branches(sid)
 
     def _sync_branches(self, sid):
+        """Adds a compositor branch for each scene item showing the source and removes the ones no longer needed."""
         runtime = self.runtimes.get(sid)
         if runtime is None:
             return
@@ -616,6 +681,12 @@ class Engine(QObject):
         self.apply_layout()
 
     def _add_branch(self, runtime, item):
+        """Adds a branch from the source's tee to a new compositor pad, with its own flip element
+        so each item can be rotated separately. The pad starts invisible until the layout is applied.
+
+        Raises:
+            PipelineError: If the compositor pad can't be linked.
+        """
         bin_ = runtime.bin
         queue = make("queue", leaky="downstream", max_size_buffers=2, max_size_bytes=0, max_size_time=0)
         flip, flippable = sources.flip_element(self.gpu())
@@ -640,6 +711,7 @@ class Engine(QObject):
         runtime.branches[item["id"]] = Branch(queue, flip, flippable, tee_pad, ghost, pad)
 
     def _remove_branch(self, runtime, item_id):
+        """Unlinks an item's branch from the tee and the compositor and removes its elements."""
         branch = runtime.branches.pop(item_id, None)
         if branch is None:
             return
@@ -657,6 +729,9 @@ class Engine(QObject):
         runtime.bin.remove_pad(branch.ghost)
 
     def _detach(self, sid):
+        """Removes the source's bin from the pipeline and shuts it down in the background,
+        so a hanging device can't block the UI. Waiters run once it's gone.
+        """
         runtime = self.runtimes.pop(sid, None)
         if runtime is None:
             return
@@ -681,6 +756,7 @@ class Engine(QObject):
         bin_.call_async(shutdown)
 
     def _closed(self, sid, closing):
+        """Runs the waiters once all shutdowns of the source have finished, e.g. to add it again."""
         closing["pending"] -= 1
         if closing["pending"] > 0:
             return False
@@ -691,6 +767,7 @@ class Engine(QObject):
         return False
 
     def _watch_caps(self, sid, pad):
+        """Reports the source's video size whenever it changes, e.g. for fitting it to the canvas."""
         def probe(_pad, info):
             event = info.get_event()
             if event is not None and event.type == Gst.EventType.CAPS:
@@ -705,6 +782,13 @@ class Engine(QObject):
         pad.add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, probe)
 
     def transition_to(self, index, kind, duration):
+        """Switches to the scene with a transition. A cut, a duration of 0 or the same scene switch at once.
+
+        Args:
+            index: The scene.
+            kind: The transition, see transitions.KINDS.
+            duration: The duration in ms.
+        """
         previous = self.cfg["current_scene"]
         self._end_transition()
         self.cfg["current_scene"] = index
@@ -717,11 +801,13 @@ class Engine(QObject):
         self.transition_timer.start()
 
     def cut_to(self, index):
+        """Switches to the scene at once, also in the middle of a transition."""
         self.transition = None
         self.cfg["current_scene"] = index
         self.apply_layout()
 
     def _step_transition(self):
+        """Advances the transition, about 60 times a second, and ends it when its time is up."""
         if self.transition is None:
             self.transition_timer.stop()
             return
@@ -733,6 +819,7 @@ class Engine(QObject):
             self.apply_layout()
 
     def _end_transition(self):
+        """Ends a running transition and shows the new scene fully."""
         self.transition_timer.stop()
         if self.transition is not None:
             self.transition = None
@@ -742,6 +829,10 @@ class Engine(QObject):
         return self.transition is not None
 
     def apply_layout(self):
+        """Positions, sizes, stacks and fades every item's compositor pad for the current scene,
+        and for the old scene during a transition. Items of other scenes are hidden.
+        Audio sources are only heard as far as their scene is visible.
+        """
         active = self.cfg["current_scene"]
         width = self.canvas()[0]
         old_scene, old_alpha, old_dx, new_alpha, new_dx = None, 0.0, 0, 1.0, 0
@@ -783,6 +874,11 @@ class Engine(QObject):
         self._apply_audio_gates(heard)
 
     def _apply_audio_gates(self, heard):
+        """Fades audio sources with their scene. Global channels are always on.
+
+        Args:
+            heard: How much each audio source is visible, from 0 to 1.
+        """
         global_ids = {channel["id"] for channel in self.cfg["audio"]}
         for cid, entry in self.audio.items():
             level = 1.0 if cid in global_ids else heard.get(cid, 0.0)
@@ -791,6 +887,10 @@ class Engine(QObject):
                 gate.set_property("volume", float(level))
 
     def add_audio(self, channel):
+        """Adds an audio channel or source to the mixer. App audio first gets its own sink.
+        Audio sources start silent until the layout says their scene is visible.
+        If it fails, the supervisor retries later.
+        """
         if self.pipeline is None:
             return
         self.audio_wanted[channel["id"]] = channel
@@ -825,6 +925,7 @@ class Engine(QObject):
             self._resume()
 
     def _monitor_audio(self, cid, bin_, volume):
+        """Starts watching the channel's level and data flow, see AudioMonitor."""
         monitor = AudioMonitor(self)
         self.audio_monitors[cid] = monitor
         volume.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, monitor.on_level_buffer)
@@ -833,12 +934,16 @@ class Engine(QObject):
             queue.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, monitor.on_mixer_buffer)
 
     def audio_status(self, cid):
+        """The channel's state for orbit ctl, see AudioMonitor.status()."""
         monitor = self.audio_monitors.get(cid)
         if cid not in self.audio or monitor is None:
             return {"connected": False}
         return monitor.status()
 
     def _supervise_audio(self):
+        """Retries channels that couldn't be added, with growing delays, and rebuilds channels whose
+        audio stopped arriving or lags behind. Runs every second.
+        """
         if self.pipeline is None:
             return
         now = time.monotonic()
@@ -878,6 +983,7 @@ class Engine(QObject):
                 self.audio_retry[cid] = (now + AUDIO_RETRY_MIN, AUDIO_RETRY_MIN)
 
     def remove_audio(self, cid, keep=False):
+        """Removes the channel from the mixer. With keep, it stays wanted, so the supervisor brings it back."""
         if not keep:
             self.audio_wanted.pop(cid, None)
             self.audio_retry.pop(cid, None)
@@ -893,14 +999,17 @@ class Engine(QObject):
             self.amix.release_request_pad(pad)
 
     def rebuild_audio(self, channel):
+        """Rebuilds the channel, e.g. after its device changed."""
         self.remove_audio(channel["id"], keep=True)
         self.add_audio(channel)
 
     def forget_audio(self, cid):
+        """Removes the channel for good, including its app sink."""
         self.remove_audio(cid)
         self.app_audio.release(cid)
 
     def set_gain(self, cid, gain):
+        """Sets the channel's fader in dB."""
         if cid in self.audio:
             self.audio[cid][2].set_property("volume", gain_to_volume(gain))
 
@@ -909,6 +1018,12 @@ class Engine(QObject):
             self.audio[cid][2].set_property("mute", bool(muted))
 
     def _owner(self, obj):
+        """Finds the source or audio channel an element belongs to, from its bin's name.
+
+        Returns:
+            ("source", ID), ("stale", ID) for a source bin that was already replaced,
+            ("audio", ID), or (None, None).
+        """
         while obj is not None:
             name = obj.get_name() or ""
             if isinstance(obj, Gst.Bin):
@@ -924,6 +1039,7 @@ class Engine(QObject):
         return None, None
 
     def _first_report(self, key):
+        """Whether to report an error for this key. Repeats within 3 seconds are swallowed."""
         now = time.monotonic()
         if now - self.reported.get(key, 0) < 3:
             return False
@@ -931,11 +1047,13 @@ class Engine(QObject):
         return True
 
     def _resume(self):
+        """Sets the pipeline back to playing, e.g. after a failed source was removed."""
         if self.pipeline is not None:
             self.pipeline.set_state(Gst.State.PLAYING)
         return False
 
     def _peaks(self, structure):
+        """The peak values from a level message, in dB. Older bindings need the string fallback."""
         try:
             values = [float(v) for v in structure.get_value("peak")]
         except (TypeError, ValueError):
@@ -945,6 +1063,9 @@ class Engine(QObject):
         return [v if v == v else -100.0 for v in values] or [-100.0]
 
     def _on_message(self, _bus, message):
+        """Handles the pipeline's messages: errors are pinned to the source or audio channel that caused them
+        and only that one is removed. A GL error switches to the CPU renderer. Level messages update the meters.
+        """
         kind = message.type
         if kind == Gst.MessageType.ERROR:
             err, _debug = message.parse_error()
@@ -972,10 +1093,12 @@ class Engine(QObject):
                     self.level.emit(name[6:], self._peaks(structure))
 
     def _is_gl(self, obj):
+        """Whether the element is an OpenGL element."""
         factory = obj.get_factory() if isinstance(obj, Gst.Element) else None
         return factory is not None and factory.get_name().startswith("gl")
 
     def _fallback_to_cpu(self, message):
+        """Restarts the pipeline with the CPU renderer after an OpenGL error."""
         if not self.gpu():
             return False
         self.force_cpu = True
@@ -984,6 +1107,7 @@ class Engine(QObject):
         return False
 
     def _drop_failed(self, sid, bin_=None):
+        """Removes a failed source and lets the pipeline continue without it."""
         runtime = self.runtimes.get(sid)
         if bin_ is not None and (runtime is None or runtime.bin is not bin_):
             return False
@@ -995,5 +1119,6 @@ class Engine(QObject):
         return False
 
     def _drop_audio(self, cid):
+        """Removes a failed audio channel and lets the pipeline continue. The supervisor retries it."""
         self.remove_audio(cid, keep=True)
         return self._resume()

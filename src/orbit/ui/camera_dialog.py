@@ -5,6 +5,7 @@ from ..i18n import tr
 
 
 def control_label(name):
+    """The translated name of a camera control, or the driver's name if it's unknown."""
     return {
         "Brightness": tr("Brightness"),
         "Contrast": tr("Contrast"),
@@ -57,6 +58,7 @@ class IntegerControl(QtWidgets.QWidget):
         self.spin.valueChanged.connect(self._from_spin)
 
     def set_value(self, value):
+        """Sets slider and spin box without reporting a change."""
         for widget in (self.slider, self.spin):
             widget.blockSignals(True)
             widget.setValue(int(value))
@@ -108,6 +110,7 @@ class MenuControl(QtWidgets.QComboBox):
 
 
 def make_control(setting):
+    """The right widget for a camera control: checkbox, list or slider."""
     if setting.kind == v4l2.BOOLEAN:
         return BooleanControl(setting)
     if setting.kind in (v4l2.MENU, v4l2.INTEGER_MENU):
@@ -158,6 +161,7 @@ class CameraDialog(QtWidgets.QDialog):
         self.resize(520, min(640, holder.sizeHint().height() + 90))
 
     def _changed(self, cid, value):
+        """Applies a changed value to the camera at once and remembers it."""
         try:
             self.device.set(cid, value)
         except OSError:
@@ -166,6 +170,9 @@ class CameraDialog(QtWidgets.QDialog):
         self._refresh()
 
     def _refresh(self):
+        """Disables controls the camera ignores right now, e.g. exposure time while auto exposure is on,
+        and shows the values the camera picked for them.
+        """
         for setting in self.settings:
             flags = self.device.flags(setting.id)
             widget = self.widgets[setting.id]
@@ -177,10 +184,14 @@ class CameraDialog(QtWidgets.QDialog):
                     pass
 
     def _reset(self):
+        """Puts all controls back to the camera's defaults."""
         self._write(self.defaults)
         self.values = {}
 
     def _write(self, values):
+        """Writes the values to the camera. Runs twice, because some controls only become active
+        after another one is set.
+        """
         for _round in range(2):
             for setting in self.settings:
                 value = values.get(str(setting.id))
@@ -194,9 +205,11 @@ class CameraDialog(QtWidgets.QDialog):
             self._refresh()
 
     def reject(self):
+        """Cancelling puts the camera back to the values it had before."""
         self._write(self.original)
         super().reject()
 
     def done(self, result):
+        """Closes the camera device when the dialog closes."""
         super().done(result)
         self.device.close()

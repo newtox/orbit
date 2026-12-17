@@ -14,6 +14,7 @@ AUDIO_KIND = {"audio_output": "output", "audio_input": "input"}
 
 
 def type_label(kind):
+    """The name of a source type for the UI."""
     return {
         "screen": tr("Screen Capture"),
         "window": tr("Window Capture"),
@@ -28,10 +29,12 @@ def type_label(kind):
 
 
 def is_audio(source):
+    """Whether the source only provides audio."""
     return source is not None and source.get("type") in AUDIO_TYPES
 
 
 def default_settings(kind, width, height):
+    """The settings a new source of this type starts with, sized to the canvas where that matters."""
     if kind in CAPTURE_TYPES:
         return {"cursor": True, "restore_token": ""}
     if kind in AUDIO_TYPES:
@@ -60,6 +63,7 @@ def default_settings(kind, width, height):
 
 
 def argb(text):
+    """Reads #rrggbb or #aarrggbb as the 0xAARRGGBB number GStreamer uses for colors."""
     value = text.lstrip("#")
     if len(value) == 6:
         value = "ff" + value
@@ -67,14 +71,17 @@ def argb(text):
 
 
 def _queue():
+    """A small leaky queue, so a slow source drops frames instead of stalling the mixer."""
     return make("queue", leaky="downstream", max_size_buffers=2, max_size_bytes=0, max_size_time=0)
 
 
 def _tail():
+    """The usual end of a video source: convert, then a leaky queue."""
     return make("videoconvert", n_threads=0), _queue()
 
 
 def _bin(sid, elements, output):
+    """Puts the elements into a bin whose src pad is the output's src pad. Bin names are unique."""
     bin_ = Gst.Bin.new(f"src-{sid}-{next(_BIN_IDS)}")
     for element in elements:
         bin_.add(element)
@@ -83,12 +90,14 @@ def _bin(sid, elements, output):
 
 
 def _linear(sid, elements):
+    """Puts the elements into a bin and links them in order."""
     bin_ = _bin(sid, elements, elements[-1])
     link_many(*elements)
     return bin_
 
 
 def _decoded(sid, head, after):
+    """A bin with decodebin between head and after. Only decodebin's first video pad is linked."""
     decoder = make("decodebin")
     bin_ = _bin(sid, head + [decoder] + after, after[-1])
     link_many(*(head + [decoder]))
@@ -107,6 +116,7 @@ def _decoded(sid, head, after):
 
 
 def pipewire_bin(sid, fd, node_id):
+    """The bin for a screen or window shared through the portal, read from its PipeWire stream."""
     source = make("pipewiresrc", fd=fd, path=str(node_id), do_timestamp=True, always_copy=True,
                   keepalive_time=1000)
     convert, queue = _tail()
@@ -114,6 +124,11 @@ def pipewire_bin(sid, fd, node_id):
 
 
 def appsrc_bin(sid, width, height, fps):
+    """A bin fed with BGRA frames from Python, e.g. a browser source.
+
+    Returns:
+        The bin and its appsrc to push frames into.
+    """
     source = make("appsrc", is_live=True, format="time", do_timestamp=True, block=False,
                   caps=Gst.Caps.from_string(
                       f"video/x-raw,format=BGRA,width={width},height={height},framerate={fps}/1"))
@@ -123,6 +138,12 @@ def appsrc_bin(sid, width, height, fps):
 
 
 def webcam_bin(sid, settings):
+    """The bin for a camera: applies the saved camera controls and asks for the chosen
+    resolution and frame rate, as MJPEG or raw.
+
+    Raises:
+        PipelineError: If the chosen camera isn't connected.
+    """
     name = settings.get("device", "")
     device = find_device("Video/Source", name)
     if name and device is None:
@@ -155,6 +176,11 @@ def webcam_bin(sid, settings):
 
 
 def image_bin(sid, settings):
+    """The bin for an image file, repeated as a live video.
+
+    Raises:
+        PipelineError: If no file is set.
+    """
     path = settings.get("path", "")
     if not path:
         raise PipelineError(tr("No image file selected"))
@@ -166,23 +192,29 @@ def image_bin(sid, settings):
 
 
 def _bgra(settings, fps):
+    """A capsfilter for BGRA at the source's size and the canvas frame rate."""
     return capsfilter(
         f"video/x-raw,format=BGRA,width={int(settings['width'])},height={int(settings['height'])},framerate={fps}/1"
     )
 
 
 def color_bin(sid, settings, fps):
+    """The bin for a solid color."""
     source = make("videotestsrc", is_live=True, pattern="solid-color", foreground_color=argb(settings["color"]))
     return _linear(sid, [source, _bgra(settings, fps), _queue()])
 
 
 def font_description(settings):
+    """The Pango font description for the text settings, e.g. "Sans, Bold 72px"."""
     styles = [name for key, name in (("bold", "Bold"), ("italic", "Italic")) if settings.get(key)]
     parts = [f"{settings.get('family', 'Sans')},", *styles, f"{int(settings.get('size', 48))}px"]
     return " ".join(parts)
 
 
 def text_bin(sid, settings, fps):
+    """The bin for a text source: the text drawn on a transparent background,
+    left-aligned with a small padding and an optional outline.
+    """
     source = make("videotestsrc", is_live=True, pattern="solid-color", foreground_color=0)
     overlay = make(
         "textoverlay",
@@ -204,6 +236,7 @@ def text_bin(sid, settings, fps):
 
 
 def _append(bin_, chain):
+    """Adds the elements to the end of the bin and moves the bin's src pad behind them."""
     ghost = bin_.get_static_pad("src")
     last = ghost.get_target().get_parent_element()
     ghost.set_target(None)
@@ -214,6 +247,13 @@ def _append(bin_, chain):
 
 
 def attach_filters(bin_, item, states):
+    """Adds the item's active filters to the end of its bin and applies their parameters.
+
+    Args:
+        bin_: The source's bin.
+        item: The source config with its filters.
+        states: Collects the mask filters' states, see filters.build().
+    """
     active = filters.active(item)
     chain = []
     for flt in active:
@@ -226,6 +266,9 @@ def attach_filters(bin_, item, states):
 
 
 def finish_with_tee(bin_):
+    """Replaces the bin's src pad with a tee, so one source can feed several scene items.
+    Returns the tee.
+    """
     ghost = bin_.get_static_pad("src")
     last = ghost.get_target().get_parent_element()
     ghost.set_target(None)
@@ -237,6 +280,11 @@ def finish_with_tee(bin_):
 
 
 def flip_element(gpu):
+    """An element for rotating and flipping, on the GPU or CPU.
+
+    Returns:
+        The element and whether it can flip. Without a flip element it's a pass-through.
+    """
     for factory in (("glvideoflip",) if gpu else ("videoflip",)):
         if has(factory):
             return make(factory), True
@@ -256,15 +304,22 @@ DIRECTIONS = {
 
 
 def direction(item):
+    """The video-direction for the item's rotation (rounded down to 90°) and mirroring."""
     rotation = int(item.get("rotation", 0)) % 360
     return DIRECTIONS.get((rotation - rotation % 90, bool(item.get("flip"))), "identity")
 
 
 def attach_gpu(bin_):
+    """Uploads the bin's output to the GPU for the GL mixer."""
     _append(bin_, [make("glupload"), make("glcolorconvert")])
 
 
 def build(item, fps):
+    """The bin for a camera, image, color or text source. Capture and browser sources are built elsewhere.
+
+    Raises:
+        PipelineError: For other types, or if the source can't be built.
+    """
     kind = item["type"]
     sid = item["id"]
     settings = item["settings"]
@@ -280,6 +335,16 @@ def build(item, fps):
 
 
 def audio_bin(channel, app_sink=None):
+    """The bin that captures an audio channel or source, at 48 kHz stereo.
+
+    Args:
+        channel: The channel or audio source config.
+        app_sink: Record from this app sink's monitor instead of the configured device.
+
+    Returns:
+        The bin, its volume element for fader and mute, and a second volume element
+        the engine uses to silence audio sources that aren't in the visible scene.
+    """
     source = make("pulsesrc")
     if app_sink:
         device = f"{app_sink}.monitor"

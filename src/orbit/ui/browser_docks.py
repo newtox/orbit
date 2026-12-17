@@ -13,6 +13,7 @@ RETRY_MS = 60_000
 
 
 def twitch_name(channel):
+    """The Twitch channel name from a name, @name or a Twitch link, URL-encoded."""
     text = channel.strip()
     match = re.search(r"twitch\.tv/(?:popout/|moderator/)?([\w]+)", text, re.IGNORECASE)
     if match:
@@ -21,14 +22,17 @@ def twitch_name(channel):
 
 
 def twitch_chat_url(channel, dark=True):
+    """The popout chat of the Twitch channel, dark or light."""
     return f"https://www.twitch.tv/popout/{twitch_name(channel)}/chat" + ("?darkpopout" if dark else "?popout=")
 
 
 def twitch_mod_url(channel):
+    """The mod view of the Twitch channel."""
     return f"https://www.twitch.tv/moderator/{twitch_name(channel)}"
 
 
 def youtube_live_url(channel):
+    """The /live page of a YouTube channel, from @name, a channel ID or a link."""
     text = channel.strip()
     match = re.search(r"youtube\.com/(@[\w.\-]+|channel/UC[\w\-]+|c/[\w.\-]+)", text, re.IGNORECASE)
     if match:
@@ -41,10 +45,12 @@ def youtube_live_url(channel):
 
 
 def is_youtube_live(url):
+    """Whether the URL is a YouTube channel's /live page, which the dock turns into its chat."""
     return bool(YOUTUBE_LIVE.match(url.strip()))
 
 
 def youtube_chat_url(video_id, dark=True):
+    """The popout chat of a YouTube live video."""
     query = {"is_popout": "1", "v": video_id}
     if dark:
         query["dark_theme"] = "1"
@@ -52,6 +58,7 @@ def youtube_chat_url(video_id, dark=True):
 
 
 def video_id(url):
+    """The video ID of a YouTube watch URL, or an empty string."""
     if url.host().lower().endswith("youtube.com") and url.path() == "/watch":
         values = parse_qs(url.query()).get("v")
         return values[0] if values else ""
@@ -59,6 +66,7 @@ def video_id(url):
 
 
 def login_url(url):
+    """The login page for Twitch or YouTube URLs, or an empty string for other pages."""
     if "twitch.tv" in url:
         return "https://www.twitch.tv/login"
     if "youtube.com" in url:
@@ -97,13 +105,16 @@ class BrowserDock(QtWidgets.QDockWidget):
         self.home()
 
     def youtube(self):
+        """Whether this dock shows a YouTube channel's chat."""
         return is_youtube_live(self.url)
 
     def home(self):
+        """Loads the dock's start page again."""
         self.retry.stop()
         self.view.setUrl(browser.resolve_url(self.url))
 
     def update_entry(self, entry):
+        """Applies a changed title or URL."""
         self.entry = entry
         self.setWindowTitle(entry["title"])
         if entry["url"] != self.url:
@@ -111,6 +122,7 @@ class BrowserDock(QtWidgets.QDockWidget):
             self.home()
 
     def _url_changed(self, url):
+        """When the /live page redirects to the running video, switches to its chat."""
         if not self.youtube():
             return
         found = video_id(url)
@@ -118,6 +130,9 @@ class BrowserDock(QtWidgets.QDockWidget):
             self.view.setUrl(QtCore.QUrl(youtube_chat_url(found, self.dark)))
 
     def _loaded(self, _ok):
+        """Asks a loaded YouTube page whether it's a live broadcast and for its canonical URL.
+        YouTube doesn't always redirect /live to the video.
+        """
         if not self.youtube():
             return
         url = self.view.url()
@@ -131,6 +146,7 @@ class BrowserDock(QtWidgets.QDockWidget):
                 "return (l?l.href:'')+'|'+(m?'1':'');})()", 0, self._canonical)
 
     def _canonical(self, result):
+        """Opens the chat if the page is a live broadcast, otherwise shows the offline note."""
         if not self.youtube():
             return
         href, _, live = str(result or "").partition("|")
@@ -141,6 +157,7 @@ class BrowserDock(QtWidgets.QDockWidget):
             self._show_offline()
 
     def _show_offline(self):
+        """Shows that the channel isn't live and checks again in a minute."""
         title = html.escape(tr("No live stream right now"))
         text = html.escape(tr("The chat appears as soon as the channel is live or has a scheduled stream. "
                               "Orbit checks again every minute, or use Reload in the right-click menu."))
@@ -151,12 +168,14 @@ class BrowserDock(QtWidgets.QDockWidget):
         self.retry.start()
 
     def _login(self):
+        """Opens the login page in the dock. The login is kept in the browser profile."""
         target = login_url(self.url)
         if target:
             self.retry.stop()
             self.view.setUrl(QtCore.QUrl(target))
 
     def _menu(self, position):
+        """Right-click menu: back, reload, start page and log in."""
         menu = QtWidgets.QMenu(self)
         menu.addAction(tr("Back"), self.view.back).setEnabled(self.view.history().canGoBack())
         menu.addAction(tr("Reload"), self.home if self.youtube() else self.view.reload)
@@ -216,6 +235,7 @@ class BrowserDocksDialog(QtWidgets.QDialog):
         layout.addWidget(buttons)
 
     def _add_row(self, title, url, entry_id=None):
+        """Adds an entry to the table, with a new ID if it doesn't have one. Returns its row."""
         row = self.table.rowCount()
         self.table.insertRow(row)
         title_item = QtWidgets.QTableWidgetItem(title)
@@ -225,11 +245,13 @@ class BrowserDocksDialog(QtWidgets.QDialog):
         return row
 
     def _add_empty(self):
+        """Adds an entry for any page and starts editing its URL."""
         row = self._add_row(tr("Browser"), "https://")
         self.table.setCurrentCell(row, 1)
         self.table.editItem(self.table.item(row, 1))
 
     def _ask(self, title, label):
+        """Asks for a text. Returns it trimmed, or an empty string if cancelled."""
         text, ok = QtWidgets.QInputDialog.getText(self, title, label)
         return text.strip() if ok else ""
 
@@ -249,11 +271,17 @@ class BrowserDocksDialog(QtWidgets.QDialog):
             self._add_row(tr("YouTube chat"), youtube_live_url(channel))
 
     def _remove(self):
+        """Removes the selected entries."""
         rows = sorted({index.row() for index in self.table.selectedIndexes()}, reverse=True)
         for row in rows:
             self.table.removeRow(row)
 
     def entries(self):
+        """The docks from the table. Entries without a URL are dropped, a missing title becomes the URL.
+
+        Returns:
+            A list of dicts with id, title and url.
+        """
         result = []
         for row in range(self.table.rowCount()):
             title_item, url_item = self.table.item(row, 0), self.table.item(row, 1)

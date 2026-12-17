@@ -19,6 +19,7 @@ def build_parser():
 
 
 def report(text):
+    """Shows a startup error on stderr and, if Qt can be loaded, in a dialog."""
     print(text, file=sys.stderr)
     try:
         from PySide6 import QtWidgets
@@ -29,6 +30,7 @@ def report(text):
 
 
 def main():
+    """Starts Orbit, runs orbit ctl, or checks the dependencies with --check. Returns the exit code."""
     if not sys.platform.startswith("linux"):
         print(tr("{app} only runs on Linux.", app=APP_TITLE), file=sys.stderr)
         return 1

@@ -26,6 +26,9 @@ def _bus():
 
 
 def register_app(app_id):
+    """Tells the desktop portal our app ID, once, so permissions are stored for Orbit.
+    Errors are ignored, older portals don't have the registry.
+    """
     global _registered
     if _registered:
         return
@@ -59,13 +62,16 @@ class PortalClient:
         self.closed = False
 
     def connect(self):
+        """Connects to the session bus and works out the sender name used in request paths."""
         self.bus = _bus()
         self.sender = self.bus.get_unique_name()[1:].replace(".", "_")
 
     def token(self):
+        """A random token for a request or session handle."""
         return "orbit_" + secrets.token_hex(6)
 
     def property(self, name):
+        """Reads a property of the portal interface, or None if it isn't there."""
         try:
             result = self.bus.call_sync(
                 BUS_NAME,
@@ -83,6 +89,7 @@ class PortalClient:
             return None
 
     def call(self, method, signature, args, reply=None):
+        """Calls a portal method and returns the reply."""
         return self.bus.call_sync(
             BUS_NAME,
             OBJECT_PATH,
@@ -96,6 +103,7 @@ class PortalClient:
         )
 
     def subscribe(self, member, callback, path=None, interface=None):
+        """Listens to a portal signal. The subscription is removed on close()."""
         sub = self.bus.signal_subscribe(
             BUS_NAME,
             interface or self.interface,
@@ -109,6 +117,16 @@ class PortalClient:
         return sub
 
     def request(self, method, signature, build_args, options, then):
+        """Calls a portal method that answers through a Request object, and calls then with the results.
+        Cancelling or an error calls fail() instead.
+
+        Args:
+            method: The portal method.
+            signature: The GVariant signature of its arguments.
+            build_args: Builds the arguments from the options, which get the handle token added.
+            options: The method's options.
+            then: Called with the results on success.
+        """
         token = self.token()
         options = dict(options)
         options["handle_token"] = GLib.Variant("s", token)
@@ -137,6 +155,7 @@ class PortalClient:
         self.call(method, signature, build_args(options), "(o)")
 
     def create_session(self, then):
+        """Creates a portal session and calls then once it exists."""
         def on_session(results):
             self.session = results["session_handle"]
             then()
@@ -150,6 +169,7 @@ class PortalClient:
         )
 
     def close(self):
+        """Ends the session and stops listening to signals. Safe to call more than once."""
         if self.closed:
             return
         self.closed = True
@@ -167,6 +187,7 @@ class PortalClient:
             self.session = None
 
     def fail(self, message, cancelled=False):
+        """Closes and reports the error. cancelled means the user cancelled the dialog."""
         self.close()
         self.on_fail(self, message, cancelled)
 
@@ -186,6 +207,7 @@ class ScreenCastRequest(PortalClient):
         self.ready = False
 
     def start(self):
+        """Starts the screen sharing request. The portal shows its picker, unless a restore token skips it."""
         try:
             self.connect()
             self.create_session(self._select)
@@ -193,6 +215,7 @@ class ScreenCastRequest(PortalClient):
             self.fail(error.message)
 
     def close(self):
+        """Also closes the PipeWire fd, if the stream was opened."""
         super().close()
         if self.fd >= 0:
             try:
@@ -203,6 +226,9 @@ class ScreenCastRequest(PortalClient):
         self.ready = False
 
     def _select(self):
+        """Asks for one monitor or window, with or without the cursor, and with a token
+        to restore the choice next time where the portal supports it.
+        """
         options = {
             "types": GLib.Variant("u", self.source_type),
             "multiple": GLib.Variant("b", False),
@@ -219,9 +245,11 @@ class ScreenCastRequest(PortalClient):
         self.request("SelectSources", "(oa{sv})", lambda opts: (self.session, opts), options, self._start)
 
     def _start(self, _results):
+        """Starts the session after the source was selected."""
         self.request("Start", "(osa{sv})", lambda opts: (self.session, "", opts), {}, self._started)
 
     def _started(self, results):
+        """Opens the PipeWire connection for the shared stream and reports it with the new restore token."""
         streams = results.get("streams") or []
         if not streams:
             self.fail(tr("No source selected"))
@@ -258,6 +286,7 @@ class GlobalShortcuts(PortalClient):
         self.version = 0
 
     def start(self):
+        """Registers the shortcuts. Fails if the desktop has no global shortcuts portal."""
         try:
             self.connect()
             self.version = self.property("version") or 0
@@ -270,6 +299,7 @@ class GlobalShortcuts(PortalClient):
             self.fail(error.message)
 
     def _bind(self):
+        """Registers the shortcuts with their description and suggested keys."""
         shortcuts = [
             (sid, {
                 "description": GLib.Variant("s", description),
@@ -286,17 +316,22 @@ class GlobalShortcuts(PortalClient):
         )
 
     def _bound(self, results):
+        """Reports which keys the desktop assigned to the shortcuts."""
         bound = {}
         for sid, props in results.get("shortcuts") or []:
             bound[sid] = props.get("trigger_description", "")
         self.on_bound(bound)
 
     def _activated(self, _conn, _sender, _path, _iface, _signal, params):
+        """Reports a pressed shortcut of our session."""
         session, sid, _timestamp, _options = params.unpack()
         if session == self.session:
             self.on_activated(sid)
 
     def configure(self):
+        """Opens the desktop's dialog to change the shortcuts. Needs portal version 2.
+        Returns False if that isn't possible.
+        """
         if self.session is None or self.version < 2:
             return False
         try:

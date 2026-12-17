@@ -31,6 +31,7 @@ ELEMENTS = {
 
 
 def label(kind):
+    """The name of a filter type for the UI."""
     return {
         "chroma_key": tr("Chroma Key"),
         "crop": tr("Crop"),
@@ -41,27 +42,32 @@ def label(kind):
 
 
 def available(kind):
+    """Whether the filter type can be used: its GStreamer elements exist, and cairo for the mask."""
     if kind == "mask" and cairo is None:
         return False
     return all(has(name) for name in ELEMENTS.get(kind, []))
 
 
 def new_filter(kind, fid):
+    """A new filter config with default parameters."""
     return {"id": fid, "type": kind, "enabled": True, "params": dict(DEFAULTS[kind])}
 
 
 def params(flt):
+    """The filter's parameters with defaults filled in for missing ones."""
     merged = dict(DEFAULTS.get(flt["type"], {}))
     merged.update(flt.get("params", {}))
     return merged
 
 
 def active(item):
+    """The source's filters that are switched on and available."""
     return [f for f in item.get("filters", []) if f.get("enabled", True) and f.get("type") in DEFAULTS
             and available(f["type"])]
 
 
 def opacity(item):
+    """The source's opacity from its color correction filters, from 0 to 1."""
     value = 1.0
     for flt in active(item):
         if flt["type"] == "color":
@@ -70,6 +76,7 @@ def opacity(item):
 
 
 def _rgb(text):
+    """Reads #rrggbb or #aarrggbb as an (r, g, b) tuple."""
     value = text.lstrip("#")
     if len(value) == 8:
         value = value[2:]
@@ -77,6 +84,7 @@ def _rgb(text):
 
 
 def _name(flt, part):
+    """The element name for part of a filter, so apply() can find it in the bin."""
     return f"flt-{flt['id']}-{part}"
 
 
@@ -88,10 +96,12 @@ class MaskState:
         self.surface_path = None
 
     def update(self, values):
+        """Sets new mask parameters from the UI thread."""
         with self.lock:
             self.values = dict(values)
 
     def _image(self, path):
+        """The mask image as a cairo surface, loaded once per path. None if it can't be loaded."""
         if path != self.surface_path:
             self.surface_path = path
             self.surface = None
@@ -103,6 +113,9 @@ class MaskState:
         return self.surface
 
     def draw(self, _overlay, context, _timestamp, _duration):
+        """Cuts the video frame to the mask shape: rounded corners, a circle or the alpha of an image.
+        Runs in the streaming thread for every frame.
+        """
         with self.lock:
             values = dict(self.values)
         target = context.get_target()
@@ -131,6 +144,16 @@ class MaskState:
 
 
 def build(flt, states):
+    """Creates the elements for a filter. The mask keeps its state in states,
+    so its parameters can change while the pipeline runs.
+
+    Args:
+        flt: The filter config.
+        states: The mask states by filter ID, filled for mask filters.
+
+    Returns:
+        The elements to link in order.
+    """
     kind = flt["type"]
     values = params(flt)
     if kind == "chroma_key":
@@ -154,6 +177,7 @@ def build(flt, states):
 
 
 def apply(bin_, flt, states):
+    """Applies the filter's parameters to its elements in the running bin."""
     kind = flt["type"]
     values = params(flt)
     if kind == "chroma_key":

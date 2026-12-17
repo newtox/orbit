@@ -52,6 +52,7 @@ class QueryMenu(ctypes.Structure):
 
 
 def _iowr(nr, struct):
+    """Builds an ioctl request number like the kernel's _IOWR macro."""
     return (3 << 30) | (ctypes.sizeof(struct) << 16) | (ord("V") << 8) | nr
 
 
@@ -80,6 +81,7 @@ class Setting:
 
 
 def is_device(path):
+    """Whether the path is a V4L2 device file."""
     return isinstance(path, str) and path.startswith("/dev/video")
 
 
@@ -99,6 +101,7 @@ class Device:
         self.close()
 
     def _query(self, query):
+        """Asks the driver about a control. False if there is no such control."""
         try:
             fcntl.ioctl(self.fd, VIDIOC_QUERYCTRL, query)
         except OSError:
@@ -106,6 +109,7 @@ class Device:
         return True
 
     def _menu(self, query):
+        """The options of a menu control, as (index, label)."""
         options = []
         for index in range(query.minimum, query.maximum + 1):
             item = QueryMenu(id=query.id, index=index)
@@ -121,18 +125,22 @@ class Device:
         return options
 
     def get(self, cid):
+        """The control's current value."""
         control = Control(id=cid)
         fcntl.ioctl(self.fd, VIDIOC_G_CTRL, control)
         return control.value
 
     def set(self, cid, value):
+        """Sets the control's value."""
         fcntl.ioctl(self.fd, VIDIOC_S_CTRL, Control(id=cid, value=int(value)))
 
     def flags(self, cid):
+        """The control's flags, or disabled if it doesn't exist."""
         query = QueryCtrl(id=cid)
         return query.flags if self._query(query) else FLAG_DISABLED
 
     def settings(self):
+        """All controls the camera has that can be read and set, with their range, value and menu options."""
         result = []
         query = QueryCtrl(id=FLAG_NEXT_CTRL)
         while self._query(query):
@@ -153,11 +161,19 @@ class Device:
 
 
 def read(path):
+    """The camera's controls, see Device.settings()."""
     with Device(path) as device:
         return device.settings()
 
 
 def apply(path, values):
+    """Sets the saved control values on the camera. Runs twice, because some controls
+    only become active after another one is set, e.g. manual exposure after turning auto exposure off.
+
+    Args:
+        path: The device file.
+        values: The values by control ID.
+    """
     if not values or not is_device(path):
         return
     try:

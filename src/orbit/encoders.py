@@ -15,10 +15,14 @@ AAC_ENCODERS = ["fdkaacenc", "avenc_aac", "voaacenc"]
 
 
 def available_video():
+    """The H.264 encoders that are installed, as (element, label), hardware ones first."""
     return [(name, label) for name, label in VIDEO_ENCODERS if has(name)]
 
 
 def _configure(element, name, kbps, fps, streaming):
+    """Sets bitrate, keyframe interval (2 s) and constant bitrate in each encoder's own property names.
+    For streaming, B-frames are turned off for lower latency.
+    """
     gop = max(1, fps * 2)
     if name == "x264enc":
         set_prop(element, "bitrate", kbps)
@@ -50,6 +54,17 @@ def _configure(element, name, kbps, fps, streaming):
 
 
 def video(choice, kbps, fps, streaming):
+    """Creates the H.264 encoder: the chosen one, or the first available for auto.
+
+    Args:
+        choice: The element name, or auto/empty for the first that works.
+        kbps: The bitrate.
+        fps: The frame rate, for the keyframe interval.
+        streaming: Tune for low latency.
+
+    Raises:
+        PipelineError: If there's no H.264 encoder.
+    """
     names = [name for name, _ in VIDEO_ENCODERS] if choice in ("", "auto") else [choice]
     for name in names:
         if not has(name):
@@ -64,6 +79,14 @@ def video(choice, kbps, fps, streaming):
 
 
 def audio(require_aac, kbps=160):
+    """Creates the audio encoder: AAC if available, otherwise Opus if that's allowed.
+
+    Returns:
+        The encoder and whether it's AAC.
+
+    Raises:
+        PipelineError: If there's no usable audio encoder.
+    """
     for name in AAC_ENCODERS:
         if has(name):
             return make(name, bitrate=kbps * 1000), True

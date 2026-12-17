@@ -10,6 +10,7 @@ _language = DEFAULT_LANGUAGE
 
 
 def available_languages():
+    """The languages there are translations for, as code to name. English is built in."""
     languages = {DEFAULT_LANGUAGE: "English"}
     for f in sorted(LOCALE_DIR.glob("*.json")):
         try:
@@ -24,6 +25,7 @@ def load_catalog(code):
 
 
 def system_language():
+    """The system language from the environment, if there's a translation for it. English otherwise."""
     for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
         value = os.environ.get(key, "")
         if value:
@@ -35,6 +37,9 @@ def system_language():
 
 
 def set_language(code):
+    """Switches the UI language, to the system language if none is given.
+    Falls back to English if the translation can't be loaded.
+    """
     global _catalog, _language
     _catalog = {}
     _language = DEFAULT_LANGUAGE
@@ -52,5 +57,6 @@ def current_language():
 
 
 def tr(text, **kwargs):
+    """Translates the text and fills in the placeholders. Untranslated texts stay English."""
     translated = _catalog.get(text) or text
     return translated.format(**kwargs) if kwargs else translated

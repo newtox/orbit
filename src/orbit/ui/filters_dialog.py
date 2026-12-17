@@ -97,6 +97,9 @@ class FiltersDialog(QtWidgets.QDialog):
         return self.item["filters"]
 
     def refresh(self, select=None):
+        """Rebuilds the filter list and selects the given filter, or the first one.
+        Filters that aren't available on this system get an info icon.
+        """
         self.list.blockSignals(True)
         self.list.clear()
         for flt in self._filters():
@@ -117,10 +120,14 @@ class FiltersDialog(QtWidgets.QDialog):
         self._show(self.list.currentRow())
 
     def _current(self):
+        """The selected filter, or None."""
         row = self.list.currentRow()
         return self._filters()[row] if 0 <= row < len(self._filters()) else None
 
     def _structural(self, select=None):
+        """Rebuilds the source after filters were added, removed, reordered or switched,
+        because that changes the elements in its bin.
+        """
         self.engine.rebuild_source(self.item)
         self.refresh(select)
         self.changed.emit()
@@ -137,9 +144,11 @@ class FiltersDialog(QtWidgets.QDialog):
             self._structural()
 
     def _dragged(self, *_args):
+        """Applies the new order after a drag, once Qt has finished moving the row."""
         QtCore.QTimer.singleShot(0, self._apply_drag_order)
 
     def _apply_drag_order(self):
+        """Takes over the order from the list. If the list got out of sync, it's rebuilt instead."""
         order = [self.list.item(row).data(ID_ROLE) for row in range(self.list.count())]
         by_id = {flt["id"]: flt for flt in self._filters()}
         if sorted(order) != sorted(by_id):
@@ -153,6 +162,7 @@ class FiltersDialog(QtWidgets.QDialog):
         self._structural(selected)
 
     def _move(self, delta):
+        """Moves the selected filter up (-1) or down (+1)."""
         flt = self._current()
         if flt is None:
             return
@@ -164,6 +174,7 @@ class FiltersDialog(QtWidgets.QDialog):
             self._structural(flt["id"])
 
     def _toggled(self, entry):
+        """Switches the filter on or off from its checkbox."""
         flt = next((f for f in self._filters() if f["id"] == entry.data(ID_ROLE)), None)
         if flt is not None:
             flt["enabled"] = entry.checkState() == QtCore.Qt.CheckState.Checked
@@ -174,16 +185,19 @@ class FiltersDialog(QtWidgets.QDialog):
             self.form.removeRow(0)
 
     def _set(self, flt, key, value):
+        """Saves a filter parameter and applies it to the running source."""
         flt.setdefault("params", {})[key] = value
         self.engine.update_filters(self.item)
         self.changed.emit()
 
     def _slider(self, flt, key, label, low, high, suffix=""):
+        """Adds a slider row for a numeric filter parameter."""
         widget = Slider(low, high, filters.params(flt)[key], suffix)
         widget.valueChanged.connect(lambda v: self._set(flt, key, v))
         self.form.addRow(label, widget)
 
     def _show(self, _row):
+        """Shows the settings of the selected filter."""
         self._clear_form()
         flt = self._current()
         if flt is None:
