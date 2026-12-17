@@ -36,32 +36,6 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 
 ![Filters](docs/filters.png)
 
-## Screen capture without prompts
-
-On Wayland, screen capture goes through the ScreenCast portal. Orbit asks the portal for a **permanent** permission (`persist_mode = 2`) and stores the **restore token** it gets back for every capture source. On the next start Orbit sends the token along and KDE restores the permission without a dialog.
-
-1. The **first time** the KDE dialog appears. Keep the option to allow restoring enabled.
-2. Every token works only once. Orbit stores the new token automatically after each start.
-3. Portal sessions stay open while Orbit runs, so changing the resolution or FPS does not show the dialog again either.
-4. Orbit registers with the portal as `de.newtox.Orbit`, which is why the install script adds the desktop entry.
-5. Requires Plasma 5.27 or newer (ScreenCast portal version 4+). Plasma 6 works reliably.
-
-To pick a different screen or window: *Properties → Choose a different source*.
-
-## Global shortcuts
-
-Enable them under *File → Global shortcuts → Enable global shortcuts*. KDE asks once to confirm them and remembers your choice. Change the keys with *Change shortcuts …* or in the system settings under *Keyboard → Shortcuts → Orbit Broadcast Studio*.
-
-| Action | Default |
-|---|---|
-| Start/stop streaming | `Ctrl+Shift+F9` |
-| Start/stop recording | `Ctrl+Shift+F10` |
-| Mute/unmute microphone | `Ctrl+Shift+M` |
-| Mute/unmute desktop audio | `Ctrl+Shift+D` |
-| Switch to scene 1–9 | `Ctrl+Shift+1` … `Ctrl+Shift+9` |
-
-Global shortcuts need a desktop that implements the GlobalShortcuts portal, such as KDE Plasma 5.27 or newer.
-
 ## Requirements
 
 - Linux with PipeWire (including `pipewire-pulse`) and xdg-desktop-portal
@@ -114,6 +88,32 @@ Without installing, from the repository:
 ```bash
 PYTHONPATH=src python3 -m orbit
 ```
+
+## Screen capture without prompts
+
+On Wayland, screen capture goes through the ScreenCast portal. Orbit asks the portal for a **permanent** permission (`persist_mode = 2`) and stores the **restore token** it gets back for every capture source. On the next start Orbit sends the token along and KDE restores the permission without a dialog.
+
+1. The **first time** the KDE dialog appears. Keep the option to allow restoring enabled.
+2. Every token works only once. Orbit stores the new token automatically after each start.
+3. Portal sessions stay open while Orbit runs, so changing the resolution or FPS does not show the dialog again either.
+4. Orbit registers with the portal as `de.newtox.Orbit`, which is why the install script adds the desktop entry.
+5. Requires Plasma 5.27 or newer (ScreenCast portal version 4+). Plasma 6 works reliably.
+
+To pick a different screen or window: *Properties → Choose a different source*.
+
+## Global shortcuts
+
+Enable them under *File → Global shortcuts → Enable global shortcuts*. KDE asks once to confirm them and remembers your choice. Change the keys with *Change shortcuts …* or in the system settings under *Keyboard → Shortcuts → Orbit Broadcast Studio*.
+
+| Action | Default |
+|---|---|
+| Start/stop streaming | `Ctrl+Shift+F9` |
+| Start/stop recording | `Ctrl+Shift+F10` |
+| Mute/unmute microphone | `Ctrl+Shift+M` |
+| Mute/unmute desktop audio | `Ctrl+Shift+D` |
+| Switch to scene 1–9 | `Ctrl+Shift+1` … `Ctrl+Shift+9` |
+
+Global shortcuts need a desktop that implements the GlobalShortcuts portal, such as KDE Plasma 5.27 or newer.
 
 ## When Orbit stops responding
 
@@ -251,6 +251,11 @@ src/orbit/
 
 The main pipeline always runs. Sources are mixed with `glvideomixer` on the GPU (or `compositor` on the CPU). Recording and streaming are separate pipelines that receive the mixed frames and audio through `appsink` → `appsrc`, so they start and stop cleanly without touching the preview.
 
+## Not included (yet)
+
+- Studio mode (preview/program) and a virtual camera
+- Browser audio is not a separate mixer channel; it plays through your default output
+
 ## Development
 
 ```bash
@@ -261,14 +266,25 @@ pytest
 
 Build the AppImage locally with `./packaging/build-appimage.sh` (needs `libgirepository-2.0-dev`, `libcairo2-dev` and `pkg-config`). Pushing a `v*` tag builds it on GitHub Actions and publishes a release.
 
-## Not included (yet)
+## Contributing
 
-- Studio mode (preview/program) and a virtual camera
-- Browser audio is not a separate mixer channel; it plays through your default output
+Bug reports and ideas are welcome as issues. If you want to change something yourself:
+
+1. Fork the repository
+2. Create a branch: `git checkout -b feature/your-feature`
+3. Commit your changes: `git commit -m 'Add your feature'`
+4. Push the branch: `git push origin feature/your-feature`
+5. Open a pull request
+
+How to run it locally is described under [Development](#development). For bigger changes, please open an issue first so we can talk about it.
 
 ## License
 
-[CC BY-NC-SA 4.0](LICENSE)
+This project is licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike (CC BY-NC-SA)** License.
+
+- **License**: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+
+By contributing, you agree that your contributions will be licensed under the same license.
 
 ## Contact
 
