@@ -121,6 +121,9 @@ QComboBox QAbstractItemView { background: $base; color: $text; border: 1px solid
     selection-background-color: $accent; selection-color: white; outline: 0; }
 QComboBox QAbstractItemView::item { min-height: 24px; padding: 2px 6px; }
 
+/* Room for the whole handle. Qt only reserves space for its own, smaller one. */
+QSlider:vertical { min-width: 28px; }
+QSlider:horizontal { min-height: 22px; }
 QSlider::groove:vertical { width: 6px; background: $base; border: 1px solid $border; border-radius: 3px; }
 QSlider::add-page:vertical { border-radius: 3px;
     background: qlineargradient(x1:0, y1:1, x2:0, y2:0, stop:0 $accent, stop:1 $accent2); }
