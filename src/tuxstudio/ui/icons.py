@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
 from .style import COLORS
@@ -101,28 +103,5 @@ def icon(name, color=None, checked=None, size=18):
     return result
 
 
-def app_icon(size=256):
-    """Draws the TuxStudio app icon: a camera with a recording light on the accent gradient."""
-    image = QtGui.QImage(size, size, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
-    image.fill(QtCore.Qt.GlobalColor.transparent)
-    painter = QtGui.QPainter(image)
-    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-    gradient = QtGui.QLinearGradient(0, 0, size, size)
-    gradient.setColorAt(0.0, QtGui.QColor("#8b6cff"))
-    gradient.setColorAt(1.0, QtGui.QColor("#22c3ff"))
-    painter.setPen(QtCore.Qt.PenStyle.NoPen)
-    painter.setBrush(gradient)
-    painter.drawRoundedRect(QtCore.QRectF(size * 0.04, size * 0.04, size * 0.92, size * 0.92), size * 0.22, size * 0.22)
-    painter.setBrush(QtGui.QColor("white"))
-    painter.drawRoundedRect(QtCore.QRectF(size * 0.17, size * 0.31, size * 0.44, size * 0.38), size * 0.08, size * 0.08)
-    lens = QtGui.QPolygonF([QtCore.QPointF(size * x, size * y) for x, y in
-                            ((0.67, 0.45), (0.81, 0.35), (0.81, 0.65), (0.67, 0.55))])
-    # The thick outline rounds the corners.
-    painter.setPen(QtGui.QPen(QtGui.QColor("white"), size * 0.05, QtCore.Qt.PenStyle.SolidLine,
-                              QtCore.Qt.PenCapStyle.RoundCap, QtCore.Qt.PenJoinStyle.RoundJoin))
-    painter.drawPolygon(lens)
-    painter.setPen(QtCore.Qt.PenStyle.NoPen)
-    painter.setBrush(QtGui.QColor("#ef4b5c"))
-    painter.drawEllipse(QtCore.QPointF(size * 0.39, size * 0.5), size * 0.085, size * 0.085)
-    painter.end()
-    return image
+def app_icon():
+    return QtGui.QImage(str(Path(__file__).resolve().parent.parent / "resources" / "icon.png"))

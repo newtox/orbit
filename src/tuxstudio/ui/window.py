@@ -634,7 +634,7 @@ class MainWindow(QtWidgets.QMainWindow):
         Raises:
             OSError: If it can't be written.
         """
-        if not app_icon(256).save(path, "PNG"):
+        if not app_icon().save(path, "PNG"):
             raise OSError(path)
 
     def _add_to_app_menu(self, quiet=False):
