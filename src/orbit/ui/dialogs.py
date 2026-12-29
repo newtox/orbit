@@ -29,6 +29,7 @@ from ..gst import device_path, list_devices
 from ..i18n import tr
 from ..sources import TEXT_PADDING, type_label
 from .camera_dialog import CameraDialog
+from .shortcuts_page import ShortcutsPage
 
 
 class ColorButton(QPushButton):
@@ -390,8 +391,8 @@ class AudioChannelDialog(QDialog):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, cfg, parent=None):
-        super().__init__(parent)
+    def __init__(self, cfg, window):
+        super().__init__(window)
         self.cfg = cfg
         self.setWindowTitle(tr("Settings"))
         self.setMinimumWidth(540)
@@ -402,6 +403,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._record_tab(), tr("Recording"))
         tabs.addTab(self._stream_tab(), tr("Stream"))
         tabs.addTab(self._audio_tab(), tr("Audio"))
+        tabs.addTab(ShortcutsPage(window), tr("Shortcuts"))
         _buttons(self, layout)
 
     GLOBAL_AUDIO = (("desktop", "output"), ("mic", "input"))

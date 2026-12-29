@@ -294,6 +294,7 @@ class GlobalShortcuts(PortalClient):
                 self.fail(tr("Global shortcuts are not supported by this desktop"))
                 return
             self.subscribe("Activated", self._activated)
+            self.subscribe("ShortcutsChanged", self._changed)
             self.create_session(self._bind)
         except GLib.Error as error:
             self.fail(error.message)
@@ -321,6 +322,12 @@ class GlobalShortcuts(PortalClient):
         for sid, props in results.get("shortcuts") or []:
             bound[sid] = props.get("trigger_description", "")
         self.on_bound(bound)
+
+    def _changed(self, _conn, _sender, _path, _iface, _signal, params):
+        """Reports the new keys after the user changed them in the desktop's settings."""
+        session, shortcuts = params.unpack()
+        if session == self.session:
+            self._bound({"shortcuts": shortcuts})
 
     def _activated(self, _conn, _sender, _path, _iface, _signal, params):
         """Reports a pressed shortcut of our session."""

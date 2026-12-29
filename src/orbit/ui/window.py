@@ -1,4 +1,7 @@
 import copy
+import os
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -104,6 +107,8 @@ class SourceRow(QtWidgets.QWidget):
 
 
 class MainWindow(QtWidgets.QMainWindow):
+    shortcutsChanged = QtCore.Signal()
+
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
@@ -170,6 +175,8 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, APP_TITLE, str(exc))
 
         self.shortcuts = None
+        self.shortcuts_bound = None
+        self.shortcuts_error = ""
         if self.cfg["hotkeys"].get("enabled"):
             QtCore.QTimer.singleShot(500, self._start_shortcuts)
         if self.cfg["updates"].get("check", True):
@@ -551,13 +558,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.backup_menu.aboutToShow.connect(self._fill_backup_menu)
         file_menu.addSeparator()
         self._mark(file_menu.addAction(tr("Settings"), self._open_settings), "settings")
-        hotkeys = file_menu.addMenu(tr("Global shortcuts"))
-        self._mark(hotkeys.menuAction(), "keyboard")
-        self.hotkeys_action = hotkeys.addAction(tr("Enable global shortcuts"))
-        self.hotkeys_action.setCheckable(True)
-        self.hotkeys_action.setChecked(bool(self.cfg["hotkeys"].get("enabled")))
-        self.hotkeys_action.toggled.connect(self._set_shortcuts_enabled)
-        hotkeys.addAction(tr("Change shortcuts …"), self._configure_shortcuts)
         file_menu.addSeparator()
         quit_action = self._mark(file_menu.addAction(tr("Exit"), self.close), "quit")
         quit_action.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
@@ -1449,7 +1449,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("GPU renderer unavailable, using the CPU until Orbit restarts: {error}",
                                         error=message), 60000)
 
-    def _shortcut_list(self):
+    def shortcut_list(self):
         """The global shortcuts with their description and suggested keys."""
         items = [
             ("toggle-stream", tr("Start/stop streaming"), "CTRL+SHIFT+F9"),
@@ -1465,35 +1465,53 @@ class MainWindow(QtWidgets.QMainWindow):
         """Registers the global shortcuts with the desktop portal."""
         if self.shortcuts is not None:
             self.shortcuts.close()
-        self.shortcuts = GlobalShortcuts(self._shortcut_list(), self._on_shortcut, self._on_shortcuts_bound,
+        self.shortcuts_bound = None
+        self.shortcuts_error = ""
+        self.shortcuts = GlobalShortcuts(self.shortcut_list(), self._on_shortcut, self._on_shortcuts_bound,
                                          self._on_shortcuts_failed)
         self.shortcuts.start()
+        self.shortcutsChanged.emit()
 
     def _on_shortcuts_bound(self, bound):
+        self.shortcuts_bound = bound
         self.statusBar().showMessage(tr("Global shortcuts active ({n})", n=len(bound)), 8000)
+        self.shortcutsChanged.emit()
 
     def _on_shortcuts_failed(self, _client, message, _cancelled):
         self.shortcuts = None
+        self.shortcuts_bound = None
+        self.shortcuts_error = message
         self.statusBar().showMessage(tr("Global shortcuts: {error}", error=message), 15000)
+        self.shortcutsChanged.emit()
 
-    def _set_shortcuts_enabled(self, enabled):
+    def set_shortcuts_enabled(self, enabled):
         """Turns the global shortcuts on or off."""
         self.cfg["hotkeys"]["enabled"] = enabled
         self.schedule_save()
         if enabled:
             self._start_shortcuts()
-        elif self.shortcuts is not None:
+            return
+        if self.shortcuts is not None:
             self.shortcuts.close()
             self.shortcuts = None
+        self.shortcuts_bound = None
+        self.shortcuts_error = ""
+        self.shortcutsChanged.emit()
 
-    def _configure_shortcuts(self):
-        """Opens the desktop's dialog to change the shortcut keys, or explains where to change them."""
+    def configure_shortcuts(self):
+        """Opens the desktop's dialog to change the shortcut keys. Desktops whose portal can't do that
+        get the KDE system settings, or an explanation where to change the keys.
+        """
         if self.shortcuts is not None and self.shortcuts.configure():
+            return
+        settings = shutil.which("systemsettings")
+        if settings:
+            subprocess.Popen([settings, "kcm_keys"], env=updater.clean_environment(os.environ),
+                             start_new_session=True)
             return
         QtWidgets.QMessageBox.information(
             self, tr("Global shortcuts"),
-            tr("Enable global shortcuts first. You can change the keys in the system settings under "
-               "Keyboard → Shortcuts → Orbit Broadcast Studio."))
+            tr("Change the keys in the system settings under Keyboard → Shortcuts → Orbit Broadcast Studio."))
 
     def _on_shortcut(self, sid):
         """Runs a pressed global shortcut: stream, record, mute mic or desktop, or switch scene."""

@@ -103,7 +103,7 @@ To pick a different screen or window: *Properties → Choose a different source*
 
 ## Global shortcuts
 
-Enable them under *File → Global shortcuts → Enable global shortcuts*. KDE asks once to confirm them and remembers your choice. Change the keys with *Change shortcuts …* or in the system settings under *Keyboard → Shortcuts → Orbit Broadcast Studio*.
+Enable them under *Settings → Shortcuts → Enable global shortcuts*. KDE asks once to confirm them and remembers your choice. The tab also shows the assigned keys. Change them with *Change shortcuts …* or in the system settings under *Keyboard → Shortcuts → Orbit Broadcast Studio*.
 
 | Action | Default |
 |---|---|
