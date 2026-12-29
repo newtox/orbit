@@ -1449,17 +1449,41 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("GPU renderer unavailable, using the CPU until Orbit restarts: {error}",
                                         error=message), 60000)
 
+    def _shortcut_channels(self):
+        """The audio channels with a shortcut, by shortcut ID: the global audio and the audio sources
+        of every scene. The microphone and desktop audio keep fixed IDs, so their keys survive
+        when the channel is replaced.
+        """
+        channels = [*self.cfg["audio"], *(source for source in self.cfg["sources"] if is_audio(source))]
+        result = {}
+        for sid, cid, kind in (("toggle-mic", "mic", "input"), ("toggle-desktop", "desktop", "output")):
+            channel = next((c for c in channels if c["id"] == cid), None)
+            channel = channel or next((c for c in self.cfg["audio"] if c["kind"] == kind), None)
+            if channel is not None:
+                result[sid] = channel
+        taken = {channel["id"] for channel in result.values()}
+        result.update({f"mute-{c['id']}": c for c in channels if c["id"] not in taken})
+        return result
+
     def shortcut_list(self):
-        """The global shortcuts with their description and suggested keys."""
+        """The global shortcuts with their description and suggested keys, empty if there is no suggestion."""
         items = [
             ("toggle-stream", tr("Start/stop streaming"), "CTRL+SHIFT+F9"),
             ("toggle-record", tr("Start/stop recording"), "CTRL+SHIFT+F10"),
-            ("toggle-mic", tr("Mute/unmute microphone"), "CTRL+SHIFT+M"),
-            ("toggle-desktop", tr("Mute/unmute desktop audio"), "CTRL+SHIFT+D"),
         ]
+        triggers = {"toggle-mic": "CTRL+SHIFT+M", "toggle-desktop": "CTRL+SHIFT+D"}
+        for sid, channel in self._shortcut_channels().items():
+            items.append((sid, tr("Mute/unmute {name}", name=channel_title(channel)), triggers.get(sid, "")))
         for n in range(1, 10):
             items.append((f"scene-{n}", tr("Switch to scene {n}", n=n), f"CTRL+SHIFT+{n}"))
         return items
+
+    def _refresh_shortcuts(self):
+        """Registers the shortcuts again if audio channels were added, removed or renamed since.
+        Only done when the settings open, because the desktop may ask to confirm new shortcuts.
+        """
+        if self.shortcuts is not None and self.shortcuts.shortcuts != self.shortcut_list():
+            self._start_shortcuts()
 
     def _start_shortcuts(self):
         """Registers the global shortcuts with the desktop portal."""
@@ -1514,21 +1538,19 @@ class MainWindow(QtWidgets.QMainWindow):
             tr("Change the keys in the system settings under Keyboard → Shortcuts → Orbit Broadcast Studio."))
 
     def _on_shortcut(self, sid):
-        """Runs a pressed global shortcut: stream, record, mute mic or desktop, or switch scene."""
+        """Runs a pressed global shortcut: stream, record, mute an audio channel or switch scene."""
         if sid == "toggle-stream":
             self._toggle_output("stream")
         elif sid == "toggle-record":
             self._toggle_output("record")
-        elif sid in ("toggle-mic", "toggle-desktop"):
-            kind = "input" if sid == "toggle-mic" else "output"
-            channel = next((c for c in self.cfg["audio"] if c["kind"] == kind), None)
-            strip = self.mixer.strips.get(channel["id"]) if channel else None
-            if strip is not None:
-                strip.mute.toggle()
         elif sid.startswith("scene-"):
             index = int(sid.split("-", 1)[1]) - 1
             if 0 <= index < len(self.cfg["scenes"]):
                 self.scene_list.setCurrentRow(index)
+        else:
+            channel = self._shortcut_channels().get(sid)
+            if channel is not None:
+                self.set_channel_mute(channel["id"], not channel.get("muted"))
 
     def _set_gain(self, cid, gain):
         channel = self._channel(cid)
@@ -1726,7 +1748,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _open_settings(self):
         """Opens the settings and applies them. Restarts the pipeline if the canvas or renderer changed."""
+        self._refresh_shortcuts()
         dialog = SettingsDialog(self.cfg, self)
+        dialog.finished.connect(dialog.deleteLater)
         if not dialog.exec():
             return
         restart = dialog.apply()

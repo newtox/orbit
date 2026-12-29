@@ -28,9 +28,15 @@ class ShortcutsPage(QtWidgets.QWidget):
         grid.setContentsMargins(0, 0, 10, 0)
         grid.setColumnStretch(0, 1)
         self.keys = {}
-        for row, (sid, description, _trigger) in enumerate(window.shortcut_list()):
+        self.shortcuts = window.shortcut_list()
+        for row, (sid, description, _trigger) in enumerate(self.shortcuts):
             key = QtWidgets.QLabel()
-            grid.addWidget(QtWidgets.QLabel(description), row, 0)
+            label = QtWidgets.QLabel(description)
+            label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+            label.setToolTip(description)
+            # Long channel names would otherwise push the keys out of the page.
+            label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+            grid.addWidget(label, row, 0)
             grid.addWidget(key, row, 1, QtCore.Qt.AlignmentFlag.AlignRight)
             self.keys[sid] = key
         scroll = QtWidgets.QScrollArea()
@@ -60,9 +66,10 @@ class ShortcutsPage(QtWidgets.QWidget):
         else:
             self.status.setText(tr("Control Orbit while a game or another window has the focus. "
                                    "Your desktop may ask once to confirm the shortcuts."))
-        for sid, _description, trigger in window.shortcut_list():
+        for sid, _description, trigger in self.shortcuts:
             if bound is None:
-                self.keys[sid].setText(trigger.replace("CTRL", tr("Ctrl")).replace("SHIFT", tr("Shift")))
+                keys = trigger.replace("CTRL", tr("Ctrl")).replace("SHIFT", tr("Shift"))
+                self.keys[sid].setText(keys or tr("Not set"))
             else:
                 self.keys[sid].setText(bound.get(sid) or tr("Not set"))
             self.keys[sid].setEnabled(bound is not None)

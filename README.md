@@ -23,7 +23,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **Camera settings** for video capture devices: zoom, pan, tilt, focus, exposure, white balance and everything else the camera offers, applied live and restored on every start
 - **Filters** per source with live preview: chroma key, crop, color correction (brightness, contrast, saturation, hue, gamma, opacity), mask (rounded corners, circle or PNG image) and mirror/rotate
 - **GPU renderer**: all sources are mixed on the graphics card with OpenGL. Orbit falls back to the CPU automatically if OpenGL is not available
-- **Global shortcuts** that work on Wayland through the desktop portal: start/stop streaming and recording, mute microphone or desktop audio, switch to scene 1–9
+- **Global shortcuts** that work on Wayland through the desktop portal: start/stop streaming and recording, mute any audio channel, switch to scene 1–9
 - **Scene transitions**: cut, fade, fade to black and slide with adjustable duration
 - **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks such as TuxMeeter or Soundpad_Linux) or any **input device** (microphones), as many as you like, for a whole output, an input or a single application (Spotify, Discord, a game …), which keeps playing on its own output as usual. Click an empty spot to add a device, click a name to rename it, give every channel its own color and switch between vertical and horizontal layout (*View → Horizontal audio mixer*)
 - **Recording** as MKV (crash-safe) or MP4 (written in fragments while recording, turned into a regular MP4 that seeks well everywhere once the recording ends)
@@ -111,7 +111,10 @@ Enable them under *Settings → Shortcuts → Enable global shortcuts*. KDE asks
 | Start/stop recording | `Ctrl+Shift+F10` |
 | Mute/unmute microphone | `Ctrl+Shift+M` |
 | Mute/unmute desktop audio | `Ctrl+Shift+D` |
+| Mute/unmute every other audio channel or audio source | not set |
 | Switch to scene 1–9 | `Ctrl+Shift+1` … `Ctrl+Shift+9` |
+
+Every audio channel in the mixer has its own shortcut, including audio sources from other scenes. After adding or renaming one, open the settings once so that Orbit registers it with the desktop.
 
 Global shortcuts need a desktop that implements the GlobalShortcuts portal, such as KDE Plasma 5.27 or newer.
 

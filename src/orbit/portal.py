@@ -304,7 +304,7 @@ class GlobalShortcuts(PortalClient):
         shortcuts = [
             (sid, {
                 "description": GLib.Variant("s", description),
-                "preferred_trigger": GLib.Variant("s", trigger),
+                **({"preferred_trigger": GLib.Variant("s", trigger)} if trigger else {}),
             })
             for sid, description, trigger in self.shortcuts
         ]
