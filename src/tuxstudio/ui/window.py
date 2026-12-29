@@ -24,6 +24,7 @@ from .browser_docks import BrowserDock, BrowserDocksDialog
 from .dialogs import AudioChannelDialog, SettingsDialog, SourceDialog, measure_text
 from .filters_dialog import FiltersDialog
 from .icons import TYPE_ICONS, app_icon, icon
+from .locate import install_path, reveal, show_location_label
 from .mixer import MixerPanel, channel_title
 from .preview import Preview
 from .style import COLORS, apply_theme
@@ -452,7 +453,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stream_button = self._control("broadcast", tr("Start Streaming"), lambda: self._toggle_output("stream"))
         self.record_button = self._control("record", tr("Start Recording"), lambda: self._toggle_output("record"))
         self.settings_button = self._control("settings", tr("Settings"), self._open_settings)
-        self.exit_button = self._control("quit", tr("Exit"), self.close)
+        self.exit_button = self._control("quit", tr("Quit"), self.close)
         for button in (self.stream_button, self.record_button, self.settings_button, self.exit_button):
             layout.addWidget(button)
         layout.addStretch()
@@ -563,7 +564,12 @@ class MainWindow(QtWidgets.QMainWindow):
         file_menu.addSeparator()
         self._mark(file_menu.addAction(tr("Settings"), self._open_settings), "settings")
         file_menu.addSeparator()
-        quit_action = self._mark(file_menu.addAction(tr("Exit"), self.close), "quit")
+        if desktop_entry.current_appimage() is not None:
+            self._mark(file_menu.addAction(tr("Add to application menu"), self._add_to_app_menu), "menu_add")
+            self._mark(file_menu.addAction(tr("Remove from application menu"), self._remove_from_app_menu),
+                       "menu_remove")
+            file_menu.addSeparator()
+        quit_action = self._mark(file_menu.addAction(tr("Quit"), self.close), "quit")
         quit_action.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
 
         view = bar.addMenu(tr("&View"))
@@ -625,10 +631,8 @@ class MainWindow(QtWidgets.QMainWindow):
         help_menu = bar.addMenu(tr("&Help"))
         self._mark(help_menu.addAction(tr("Project on GitHub"),
                                        lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(REPO_URL))), "github")
-        if desktop_entry.current_appimage() is not None:
-            help_menu.addAction(tr("Add to application menu"), self._add_to_app_menu)
-            help_menu.addAction(tr("Remove from application menu"), self._remove_from_app_menu)
-            help_menu.addSeparator()
+        self._mark(help_menu.addAction(show_location_label(), self.show_location), "folder")
+        help_menu.addSeparator()
         self._mark(help_menu.addAction(tr("Check for updates …"), lambda: self.updater.check_now(manual=True)),
                    "update")
         auto_update = help_menu.addAction(tr("Check for updates at start"))
@@ -658,8 +662,9 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, APP_TITLE, tr("Could not create the menu entry: {error}", error=exc))
             return
         if not quiet:
-            QtWidgets.QMessageBox.information(self, APP_TITLE, tr("{app} is now in your application menu.",
-                                                                  app=APP_TITLE))
+            QtWidgets.QMessageBox.information(
+                self, APP_TITLE,
+                tr("{app} is now in your application menu. If you move the AppImage, add it again.", app=APP_TITLE))
 
     def _remove_from_app_menu(self):
         desktop_entry.remove()
@@ -1932,8 +1937,15 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.about(
             self, tr("About {app}", app=APP_TITLE),
             f"<h3>{APP_TITLE} {__version__}</h3>"
-            + tr("Scenes, screen capture, browser overlays, recording and streaming for Linux.")
-            + f"<p><a href='{REPO_URL}'>{REPO_URL}</a></p>")
+            f"<p>{tr('Scenes, screen capture, browser overlays, recording and streaming for Linux.')}</p>"
+            f'<p><a href="{REPO_URL}">{REPO_URL}</a></p>'
+            f"<p>{tr('Unofficial project, not affiliated with OBS Studio.')}</p>")
+
+    def show_location(self):
+        """Shows the AppImage or install folder in the file manager, or its path if that doesn't work."""
+        path = install_path()
+        if not reveal(path):
+            QtWidgets.QMessageBox.information(self, APP_TITLE, str(path))
 
     def set_theme(self, name):
         self.cfg["theme"] = name
