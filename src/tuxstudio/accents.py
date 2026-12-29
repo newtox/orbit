@@ -1,4 +1,5 @@
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 
 from .i18n import tr
 
@@ -19,10 +20,26 @@ def accent_names():
 
 
 def accent_icon(name):
-    """A small square in the accent's color."""
-    swatch = QPixmap(14, 14)
-    swatch.fill(QColor(ACCENTS[name]["dark"][0]))
-    return QIcon(swatch)
+    """A dot in the accent's color. The checked one has a tick, because Qt shows an entry's icon
+    instead of its check mark. The white ring keeps the dot visible on a selected entry.
+    """
+    icon = QIcon()
+    for state in (QIcon.State.Off, QIcon.State.On):
+        dot = QPixmap(64, 64)
+        dot.fill(Qt.GlobalColor.transparent)
+        p = QPainter(dot)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor("white"), 6))
+        p.setBrush(QColor(ACCENTS[name]["dark"][0]))
+        p.drawEllipse(5, 5, 54, 54)
+        if state == QIcon.State.On:
+            p.setPen(QPen(QColor("white"), 8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                          Qt.PenJoinStyle.RoundJoin))
+            p.drawPolyline([QPoint(20, 33), QPoint(29, 42), QPoint(45, 23)])
+        p.end()
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Active, QIcon.Mode.Selected):
+            icon.addPixmap(dot, mode, state)
+    return icon
 
 
 def _mix(color, other, share):

@@ -156,9 +156,10 @@ QMenuBar::item { padding: 5px 10px; border-radius: 6px; background: transparent;
 QMenuBar::item:selected { background: $hover; }
 QMenuBar::item:pressed { background: $accent; color: white; }
 QMenu { background: $base; color: $text; border: 1px solid $border; border-radius: 10px; padding: 5px; }
-QMenu::item { padding: 6px 22px 6px 14px; border-radius: 6px; background: transparent; }
+QMenu::item { padding: 6px 22px 6px 12px; border-radius: 6px; background: transparent; }
 QMenu::item:selected { background: $accent; color: white; }
 QMenu::item:disabled { color: $muted; }
+QMenu::icon, QMenu::indicator { left: 8px; }
 QMenu::separator { height: 1px; background: $border; margin: 5px 8px; }
 
 QScrollArea { background: transparent; border: none; }
