@@ -1,4 +1,4 @@
-# TuxStudio
+# Orbit
 
 A recording and streaming studio for Linux in the style of OBS. Scenes, screen capture, browser overlays (StreamElements, Streamlabs, SoundAlerts …), webcam, text and images are mixed live and recorded or streamed to Twitch, YouTube or any RTMP server. Built on PipeWire, GStreamer and Qt.
 
@@ -6,7 +6,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 >
 > Unofficial project, not affiliated with OBS Studio.
 >
-> TuxStudio was called Orbit up to version 0.6. See [Coming from Orbit](#coming-from-orbit).
+> Orbit was called TuxStudio in versions 0.7 and 0.8. See [Coming from TuxStudio](#coming-from-tuxstudio).
 
 ![Screenshot](docs/screenshot.png)
 
@@ -20,14 +20,14 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **Shared sources** like in OBS: *Add existing* puts the same source into several scenes, each with its own position, size and rotation. A camera or screen capture is opened only once, no matter how many scenes use it
 - **Audio sources per scene**: *Audio output capture* (a whole output or a single application) and *Audio input capture* are added under Sources and are only heard in the scenes that contain them. Desktop audio and microphone for every scene are set under *Settings → Audio*. The audio mixer shows the global audio and the audio sources of the current scene
 - **Copy and paste** sources between scenes (`Ctrl+C`, `Ctrl+V` as reference, `Ctrl+Shift+V` as independent copy), **duplicate scenes**, reorder scenes and sources by drag and drop
-- **Browser docks** for your stream chat, mod view or any other page (*View → Docks → Browser docks …*). Twitch chat and mod view only need the channel name. The YouTube chat follows your channel: TuxStudio finds the current or scheduled live stream by itself and checks again every minute while you are offline. Log in from the dock's right-click menu to write and moderate; logins are kept
+- **Browser docks** for your stream chat, mod view or any other page (*View → Docks → Browser docks …*). Twitch chat and mod view only need the channel name. The YouTube chat follows your channel: Orbit finds the current or scheduled live stream by itself and checks again every minute while you are offline. Log in from the dock's right-click menu to write and moderate; logins are kept
 - **Edit transform** (`Ctrl+E`): exact position and size, rotation in 90° steps and mirroring per scene
 - **Camera settings** for video capture devices: zoom, pan, tilt, focus, exposure, white balance and everything else the camera offers, applied live and restored on every start
 - **Filters** per source with live preview: chroma key, crop, color correction (brightness, contrast, saturation, hue, gamma, opacity), mask (rounded corners, circle or PNG image) and mirror/rotate
-- **GPU renderer**: all sources are mixed on the graphics card with OpenGL. TuxStudio falls back to the CPU automatically if OpenGL is not available
+- **GPU renderer**: all sources are mixed on the graphics card with OpenGL. Orbit falls back to the CPU automatically if OpenGL is not available
 - **Global shortcuts** that work on Wayland, set right in the settings on KDE Plasma: start/stop streaming and recording, mute any audio channel, switch to scene 1–9
 - **Scene transitions**: cut, fade, fade to black and slide with adjustable duration
-- **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks such as TuxMeeter or Soundpad_Linux) or any **input device** (microphones), as many as you like, for a whole output, an input or a single application (Spotify, Discord, a game …), which keeps playing on its own output as usual. Click an empty spot to add a device, click a name to rename it, give every channel its own color and switch between vertical and horizontal layout (*View → Horizontal audio mixer*)
+- **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks such as Equinox or Meteor) or any **input device** (microphones), as many as you like, for a whole output, an input or a single application (Spotify, Discord, a game …), which keeps playing on its own output as usual. Click an empty spot to add a device, click a name to rename it, give every channel its own color and switch between vertical and horizontal layout (*View → Horizontal audio mixer*)
 - **Recording** as MKV (crash-safe) or MP4 (written in fragments while recording, turned into a regular MP4 that seeks well everywhere once the recording ends)
 - **Streaming** via RTMP with presets for Twitch and YouTube
 - **Hardware encoding** picked automatically: NVENC, VA-API (AMD/Intel), otherwise x264/OpenH264
@@ -63,12 +63,12 @@ sudo dnf install python3-pyside6 python3-gobject python3-cairo python3-gstreamer
        gstreamer1-plugins-ugly gstreamer1-libav pipewire-gstreamer
    ```
 
-2. Download `TuxStudio-<version>-x86_64.AppImage` from the [latest release](https://github.com/newtox/tuxstudio/releases/latest)
+2. Download `Orbit-<version>-x86_64.AppImage` from the [latest release](https://github.com/newtox/orbit/releases/latest)
 3. Make it executable and start it:
 
 ```bash
-chmod +x TuxStudio-*-x86_64.AppImage
-./TuxStudio-*-x86_64.AppImage
+chmod +x Orbit-*-x86_64.AppImage
+./Orbit-*-x86_64.AppImage
 ```
 
 The AppImage needs GLib 2.80 or newer (Fedora/Nobara 40+, Ubuntu 24.04+). Run it with `--check` to see which features are available on your system.
@@ -76,38 +76,39 @@ The AppImage needs GLib 2.80 or newer (Fedora/Nobara 40+, Ubuntu 24.04+). Run it
 ### Install script (Fedora/Nobara)
 
 ```bash
-git clone https://github.com/newtox/tuxstudio.git
-cd tuxstudio
+git clone https://github.com/newtox/orbit.git
+cd orbit
 ./install.sh
 ```
 
-The script installs missing packages with `dnf`, copies TuxStudio to `~/.local/share/tuxstudio`, creates the `tuxstudio` command in `~/.local/bin` and adds TuxStudio to your application menu. Start it from the menu or with `tuxstudio`.
+The script installs missing packages with `dnf`, copies Orbit to `~/.local/share/orbit`, creates the `orbit` command in `~/.local/bin` and adds Orbit to your application menu. Start it from the menu or with `orbit`.
 
-Uninstall with `./install.sh --uninstall` (your settings in `~/.config/tuxstudio` are kept).
+Uninstall with `./install.sh --uninstall` (your settings in `~/.config/orbit` are kept).
 
 Without installing, from the repository:
 
 ```bash
-PYTHONPATH=src python3 -m tuxstudio
+PYTHONPATH=src python3 -m orbit
 ```
 
-### Coming from Orbit
+### Coming from TuxStudio
 
-TuxStudio copies your scenes, settings, backups and browser logins from Orbit on its first start. The old folders `~/.config/orbit` and `~/.local/share/orbit` stay as a backup. Quit Orbit before you start TuxStudio for the first time.
+Orbit copies your scenes, settings, backups and browser logins from TuxStudio on its first start. The old folders `~/.config/tuxstudio` and `~/.local/share/tuxstudio` stay as a backup. Quit TuxStudio before you start Orbit for the first time.
 
-- With `install.sh`, the old program and its menu entry are replaced. The command `orbit` keeps working, also as `orbit ctl`
-- The AppImage replaces the old menu entry. After an update from Orbit, the file keeps its old name; you can rename it
+- With `install.sh`, the old program and its menu entry are replaced. The command `tuxstudio` keeps working, also as `tuxstudio ctl`
+- The AppImage replaces the old menu entry. After an update from TuxStudio, the file keeps its old name; you can rename it
 - On KDE Plasma, your keyboard shortcuts are taken over. On other desktops, set them again
 - Your desktop asks once more what to share for every screen and window capture, because it stores that per program
+- If you still use Orbit 0.6 or older, just update. If there are settings from both, the ones from TuxStudio are used and the older ones are kept in `~/.config/orbit-0.6`
 
 ## Screen capture without prompts
 
-On Wayland, screen capture goes through the ScreenCast portal. TuxStudio asks the portal for a **permanent** permission (`persist_mode = 2`) and stores the **restore token** it gets back for every capture source. On the next start TuxStudio sends the token along and KDE restores the permission without a dialog.
+On Wayland, screen capture goes through the ScreenCast portal. Orbit asks the portal for a **permanent** permission (`persist_mode = 2`) and stores the **restore token** it gets back for every capture source. On the next start Orbit sends the token along and KDE restores the permission without a dialog.
 
 1. The **first time** the KDE dialog appears. Keep the option to allow restoring enabled.
-2. Every token works only once. TuxStudio stores the new token automatically after each start.
-3. Portal sessions stay open while TuxStudio runs, so changing the resolution or FPS does not show the dialog again either.
-4. TuxStudio registers with the portal as `de.newtox.TuxStudio`, which is why the install script adds the desktop entry.
+2. Every token works only once. Orbit stores the new token automatically after each start.
+3. Portal sessions stay open while Orbit runs, so changing the resolution or FPS does not show the dialog again either.
+4. Orbit registers with the portal as `de.newtox.Orbit`, which is why the install script adds the desktop entry.
 5. Requires Plasma 5.27 or newer (ScreenCast portal version 4+). Plasma 6 works reliably.
 
 To pick a different screen or window: *Properties → Choose a different source*.
@@ -116,8 +117,8 @@ To pick a different screen or window: *Properties → Choose a different source*
 
 Enable them under *Settings → Shortcuts → Enable global shortcuts*.
 
-- **KDE Plasma**: click a key in the same tab and press the new combination. If the key is taken, TuxStudio tells you by what. The ✕ removes a shortcut. The keys also appear in the system settings under *Keyboard → Shortcuts → TuxStudio*
-- **Other desktops**: the desktop asks once to confirm the shortcuts and stores the keys. Change them with *Change shortcuts …*. This needs the GlobalShortcuts portal, which only accepts programs with an app menu entry. The AppImage therefore creates one that stays hidden from the menu unless you add TuxStudio to it
+- **KDE Plasma**: click a key in the same tab and press the new combination. If the key is taken, Orbit tells you by what. The ✕ removes a shortcut. The keys also appear in the system settings under *Keyboard → Shortcuts → Orbit*
+- **Other desktops**: the desktop asks once to confirm the shortcuts and stores the keys. Change them with *Change shortcuts …*. This needs the GlobalShortcuts portal, which only accepts programs with an app menu entry. The AppImage therefore creates one that stays hidden from the menu unless you add Orbit to it
 
 | Action | Default |
 |---|---|
@@ -128,63 +129,63 @@ Enable them under *Settings → Shortcuts → Enable global shortcuts*.
 | Mute/unmute every other audio channel or audio source | not set |
 | Switch to scene 1–9 | `Ctrl+Alt+1` … `Ctrl+Alt+9` |
 
-Every audio channel in the mixer has its own shortcut, including audio sources from other scenes. After adding or renaming one, open the settings once so that TuxStudio registers it with the desktop.
+Every audio channel in the mixer has its own shortcut, including audio sources from other scenes. After adding or renaming one, open the settings once so that Orbit registers it with the desktop.
 
-## When TuxStudio stops responding
+## When Orbit stops responding
 
-If the window freezes for more than ten seconds, TuxStudio writes what every thread is doing to `~/.local/state/tuxstudio/hangs/`. Please attach that file when you report the problem.
+If the window freezes for more than ten seconds, Orbit writes what every thread is doing to `~/.local/state/orbit/hangs/`. Please attach that file when you report the problem.
 
-### Control from the terminal (`tuxstudio ctl`)
+### Control from the terminal (`orbit ctl`)
 
-`tuxstudio ctl` controls a running TuxStudio from a terminal. It is meant as an emergency remote: when the window freezes, the stream keeps running, and `tuxstudio ctl` still reaches it, because the commands then go straight to the running pipeline instead of through the window.
+`orbit ctl` controls a running Orbit from a terminal. It is meant as an emergency remote: when the window freezes, the stream keeps running, and `orbit ctl` still reaches it, because the commands then go straight to the running pipeline instead of through the window.
 
 #### Calling it
 
 | Installed with | Command |
 | --- | --- |
-| `install.sh` | `tuxstudio ctl …` works right away |
-| AppImage | `~/TuxStudio-x86_64.AppImage ctl …` (the path and name of your AppImage) |
+| `install.sh` | `orbit ctl …` works right away |
+| AppImage | `~/Orbit-x86_64.AppImage ctl …` (the path and name of your AppImage) |
 
 For the AppImage, an alias saves typing. Add one line to the config of your shell and open a new terminal:
 
 ```
 # bash: ~/.bashrc      zsh: ~/.zshrc
-alias tuxstudio='~/TuxStudio-x86_64.AppImage'
+alias orbit='~/Orbit-x86_64.AppImage'
 
 # fish: ~/.config/fish/config.fish
-alias tuxstudio '~/TuxStudio-x86_64.AppImage'
+alias orbit '~/Orbit-x86_64.AppImage'
 ```
 
-The updater replaces the AppImage under the same name, so the alias keeps working after updates. After that, `tuxstudio` starts TuxStudio and `tuxstudio ctl …` controls it, exactly as with `install.sh`.
+The updater replaces the AppImage under the same name, so the alias keeps working after updates. After that, `orbit` starts Orbit and `orbit ctl …` controls it, exactly as with `install.sh`.
 
 #### Commands
 
 | Command | What it does | Works while the window is frozen |
 | --- | --- | --- |
-| `tuxstudio ctl status` | Active scene, stream and recording with their running time, every audio channel with volume and signal | yes |
-| `tuxstudio ctl scenes` | Lists the scenes with numbers, `*` marks the active one | yes |
-| `tuxstudio ctl scene SCENE` | Switches scene with the transition set in TuxStudio, `--cut` switches at once | yes, as a cut |
-| `tuxstudio ctl source SOURCE [show\|hide]` | Shows or hides a source in the active scene, without `show` or `hide` it is switched over | yes |
-| `tuxstudio ctl state` | Everything as JSON, for scripts and programs like [TuxDeck](https://github.com/newtox/tuxdeck) | yes |
-| `tuxstudio ctl channels` | Lists the audio channels with numbers, ids, volume and signal | yes |
-| `tuxstudio ctl mute CHANNEL` | Mutes an audio channel | yes |
-| `tuxstudio ctl unmute CHANNEL` | Unmutes an audio channel | yes |
-| `tuxstudio ctl volume CHANNEL DB` | Sets the fader in dB, from -60 (silent) to +6, 0 is unchanged | yes |
-| `tuxstudio ctl start-stream` | Starts the stream with the server and key from the settings | no |
-| `tuxstudio ctl stop-stream` | Ends the stream cleanly | yes |
-| `tuxstudio ctl start-recording` | Starts a recording into the folder from the settings | no |
-| `tuxstudio ctl stop-recording` | Stops the recording and closes the file properly | yes |
+| `orbit ctl status` | Active scene, stream and recording with their running time, every audio channel with volume and signal | yes |
+| `orbit ctl scenes` | Lists the scenes with numbers, `*` marks the active one | yes |
+| `orbit ctl scene SCENE` | Switches scene with the transition set in Orbit, `--cut` switches at once | yes, as a cut |
+| `orbit ctl source SOURCE [show\|hide]` | Shows or hides a source in the active scene, without `show` or `hide` it is switched over | yes |
+| `orbit ctl state` | Everything as JSON, for scripts and programs like [Rover](https://github.com/newtox/rover) | yes |
+| `orbit ctl channels` | Lists the audio channels with numbers, ids, volume and signal | yes |
+| `orbit ctl mute CHANNEL` | Mutes an audio channel | yes |
+| `orbit ctl unmute CHANNEL` | Unmutes an audio channel | yes |
+| `orbit ctl volume CHANNEL DB` | Sets the fader in dB, from -60 (silent) to +6, 0 is unchanged | yes |
+| `orbit ctl start-stream` | Starts the stream with the server and key from the settings | no |
+| `orbit ctl stop-stream` | Ends the stream cleanly | yes |
+| `orbit ctl start-recording` | Starts a recording into the folder from the settings | no |
+| `orbit ctl stop-recording` | Stops the recording and closes the file properly | yes |
 
-`SCENE` and `CHANNEL` can be the number from `tuxstudio ctl scenes` or `tuxstudio ctl channels`, the name, a unique part of the name or the id. Upper and lower case do not matter, and names with spaces go in quotes. Desktop audio and the microphone from *Settings → Audio* always have the ids `desktop` and `mic`.
+`SCENE` and `CHANNEL` can be the number from `orbit ctl scenes` or `orbit ctl channels`, the name, a unique part of the name or the id. Upper and lower case do not matter, and names with spaces go in quotes. Desktop audio and the microphone from *Settings → Audio* always have the ids `desktop` and `mic`.
 
 ```
-tuxstudio ctl status
-tuxstudio ctl mute mic
-tuxstudio ctl unmute 2
-tuxstudio ctl volume Spotify -12
-tuxstudio ctl scene "Gleich geht's los"
-tuxstudio ctl scene pause --cut
-tuxstudio ctl stop-recording
+orbit ctl status
+orbit ctl mute mic
+orbit ctl unmute 2
+orbit ctl volume Spotify -12
+orbit ctl scene "Gleich geht's los"
+orbit ctl scene pause --cut
+orbit ctl stop-recording
 ```
 
 #### Help
@@ -192,42 +193,42 @@ tuxstudio ctl stop-recording
 Every command has its own help with a description and examples, called with `--help` or `-h`:
 
 ```
-tuxstudio ctl --help            # overview of all commands
-tuxstudio ctl volume --help     # details and examples for one command
-tuxstudio ctl scene -h
+orbit ctl --help            # overview of all commands
+orbit ctl volume --help     # details and examples for one command
+orbit ctl scene -h
 ```
 
 #### Signal in status
 
-`tuxstudio ctl status` and `tuxstudio ctl channels` show for every audio channel whether sound reaches TuxStudio:
+`orbit ctl status` and `orbit ctl channels` show for every audio channel whether sound reaches Orbit:
 
 | Shown | Meaning |
 | --- | --- |
 | `signal: -23 dB` | Sound arrives, this is the current peak level after the fader |
 | `signal: silence` | Data arrives, but it is silent (nobody talks, or the source itself is muted) |
-| `signal: no data for 5 s` | The device stopped delivering, TuxStudio reconnects it on its own |
-| `signal: not connected, retrying` | The device is missing, TuxStudio keeps trying to connect it |
-| `… 600 ms late` | The audio arrives late, TuxStudio resynchronises it when this lasts |
+| `signal: no data for 5 s` | The device stopped delivering, Orbit reconnects it on its own |
+| `signal: not connected, retrying` | The device is missing, Orbit keeps trying to connect it |
+| `… 600 ms late` | The audio arrives late, Orbit resynchronises it when this lasts |
 
-When a command reached the frozen TuxStudio directly, `tuxstudio ctl` says so in an extra line. The exit code is 0 on success, 1 when TuxStudio refused the command and 2 when TuxStudio is not running.
+When a command reached the frozen Orbit directly, `orbit ctl` says so in an extra line. The exit code is 0 on success, 1 when Orbit refused the command and 2 when Orbit is not running.
 
 ## Steam Deck and other minimal systems
 
-The AppImage uses the GStreamer of your system. Where encoders or muxers are missing, as on SteamOS, it falls back to plugins it brings along: OpenH264 and VA-API (H.264 on AMD/Intel graphics, like the Steam Deck) for video, VisualOn AAC for audio, plus the FLV, MP4 and Matroska muxers and RTMP for streaming. They come in two builds, for GStreamer 1.24 and newer and for 1.20 to 1.23, and TuxStudio picks the one matching your system. They are only loaded for what your system lacks. `--check` shows which ones are in use.
+The AppImage uses the GStreamer of your system. Where encoders or muxers are missing, as on SteamOS, it falls back to plugins it brings along: OpenH264 and VA-API (H.264 on AMD/Intel graphics, like the Steam Deck) for video, VisualOn AAC for audio, plus the FLV, MP4 and Matroska muxers and RTMP for streaming. They come in two builds, for GStreamer 1.24 and newer and for 1.20 to 1.23, and Orbit picks the one matching your system. They are only loaded for what your system lacks. `--check` shows which ones are in use.
 
 ## Updates
 
-The AppImage checks GitHub for a new release a few seconds after it starts. If there is one, it asks whether to install it: TuxStudio downloads the new AppImage, checks it against the release checksum, replaces the old file under the same name and restarts. While you are streaming or recording it only shows a note in the status bar.
+The AppImage checks GitHub for a new release a few seconds after it starts. If there is one, it asks whether to install it: Orbit downloads the new AppImage, checks it against the release checksum, replaces the old file under the same name and restarts. While you are streaming or recording it only shows a note in the status bar.
 
 - *Help → Check for updates …* checks right away
 - *Help → Check for updates at start* turns the automatic check off
 - *Skip this version* hides an update until the next one comes out
-- Installed with the install script, TuxStudio only tells you about the new version; update it with `git pull` and `./install.sh`
+- Installed with the install script, Orbit only tells you about the new version; update it with `git pull` and `./install.sh`
 
 ## Usage tips
 
 - **Overlays**: add a *Browser* source and paste the overlay URL from StreamElements, Streamlabs or SoundAlerts. The default size is your canvas size, the background is transparent.
-- **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route TuxStudio to its own virtual output (e.g. with TuxMeeter), add an *Audio output capture* for that output to get a separate fader.
+- **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output (e.g. with Equinox), add an *Audio output capture* for that output to get a separate fader.
 - **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel.
 - **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`).
 
@@ -235,7 +236,7 @@ The AppImage checks GitHub for a new release a few seconds after it starts. If t
 
 - *File → Export scenes …* saves all scenes and sources to a JSON file, without stream keys or other settings
 - *File → Import scenes …* either replaces your scenes or adds the imported ones next to them
-- TuxStudio backs up its configuration on every start and before every import (the last 20 are kept). *File → Restore backup* lists them with date and time
+- Orbit backs up its configuration on every start and before every import (the last 20 are kept). *File → Restore backup* lists them with date and time
 
 Images and other files are referenced by their path, so they have to exist on the computer you import on.
 
@@ -247,12 +248,12 @@ Renaming a source, its properties and its filters apply in every scene that uses
 
 ## Configuration
 
-Everything is stored in `~/.config/tuxstudio/config.json`: scenes, positions, audio channels, transitions, restore tokens, window layout and theme. Browser data (cookies, cache) lives in `~/.local/share/tuxstudio/browser`.
+Everything is stored in `~/.config/orbit/config.json`: scenes, positions, audio channels, transitions, restore tokens, window layout and theme. Browser data (cookies, cache) lives in `~/.local/share/orbit/browser`.
 
 ## How it works
 
 ```
-src/tuxstudio/
+src/orbit/
 ├── engine.py       main pipeline: compositor, audio mixer, preview, transitions
 ├── portal.py       ScreenCast portal over D-Bus incl. restore tokens
 ├── sources.py      GStreamer bins for every source type

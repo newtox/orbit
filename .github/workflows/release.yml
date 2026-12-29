@@ -23,7 +23,7 @@ jobs:
 
       - name: Read version
         run: |
-          VERSION=$(python -c "import re; print(re.search(r'__version__ = \"(.+)\"', open('src/tuxstudio/__init__.py').read()).group(1))")
+          VERSION=$(python -c "import re; print(re.search(r'__version__ = \"(.+)\"', open('src/orbit/__init__.py').read()).group(1))")
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Check that the tag matches the version
@@ -64,24 +64,24 @@ jobs:
 
       - name: Smoke test AppImage
         run: |
-          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "dist/TuxStudio-$VERSION-x86_64.AppImage" --version
-          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "dist/TuxStudio-$VERSION-x86_64.AppImage" --check
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "dist/Orbit-$VERSION-x86_64.AppImage" --version
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "dist/Orbit-$VERSION-x86_64.AppImage" --check
 
       - name: Build source archive
         run: |
-          NAME="tuxstudio-$VERSION"
+          NAME="orbit-$VERSION"
           git archive --format=tar.gz --prefix="$NAME/" -o "dist/$NAME.tar.gz" HEAD
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tuxstudio-${{ env.VERSION }}
+          name: orbit-${{ env.VERSION }}
           path: dist/*
 
       - name: Create release
         if: github.event_name == 'push'
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            "dist/TuxStudio-$VERSION-x86_64.AppImage" \
-            "dist/tuxstudio-$VERSION.tar.gz" \
-            --title "TuxStudio $VERSION" \
+            "dist/Orbit-$VERSION-x86_64.AppImage" \
+            "dist/orbit-$VERSION.tar.gz" \
+            --title "Orbit $VERSION" \
             --generate-notes

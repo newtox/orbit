@@ -1,6 +1,6 @@
 import ctypes
 
-from tuxstudio import v4l2
+from orbit import v4l2
 
 
 def test_struct_sizes_match_the_kernel():

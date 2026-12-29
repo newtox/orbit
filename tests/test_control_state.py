@@ -4,7 +4,7 @@ pytest.importorskip("gi")
 
 from types import SimpleNamespace  # noqa: E402
 
-from tuxstudio.control import CommandError, Controller  # noqa: E402
+from orbit.control import CommandError, Controller  # noqa: E402
 
 SOURCES = [
     {"id": "s1", "type": "webcam", "name": "Webcam"},

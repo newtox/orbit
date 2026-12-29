@@ -1,6 +1,6 @@
 import pytest
 
-from tuxstudio.accents import ACCENTS, DEFAULT_ACCENT, accent_colors, accent_names
+from orbit.accents import ACCENTS, DEFAULT_ACCENT, accent_colors, accent_names
 
 
 def test_every_accent_has_a_label():

@@ -3,10 +3,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PYTHON_VERSION="${PYTHON_VERSION:-3.12}"
-VERSION="$(python3 -c "import re; print(re.search(r'__version__ = \"(.+)\"', open('$ROOT/src/tuxstudio/__init__.py').read()).group(1))")"
+VERSION="$(python3 -c "import re; print(re.search(r'__version__ = \"(.+)\"', open('$ROOT/src/orbit/__init__.py').read()).group(1))")"
 BUILD="$ROOT/build/appimage"
-APPDIR="$BUILD/TuxStudio-x86_64"
-OUT="$ROOT/dist/TuxStudio-$VERSION-x86_64.AppImage"
+APPDIR="$BUILD/Orbit-x86_64"
+OUT="$ROOT/dist/Orbit-$VERSION-x86_64.AppImage"
 PYGOBJECT_VERSION="${PYGOBJECT_VERSION:-3.52.4}"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 PYTHON="${PYTHON:-python$PYTHON_VERSION}"
@@ -23,12 +23,12 @@ mkdir -p "$BUILD/recipe" "$BUILD/wheel" "$ROOT/dist"
 "$PYTHON" -m pip wheel --no-cache-dir --no-deps -w "$BUILD/wheel" "PyGObject==$PYGOBJECT_VERSION" \
     --config-settings=setup-args=-Dpycairo=enabled
 cp "$ROOT/packaging/appimage/"* "$BUILD/recipe/"
-cp "$ROOT/data/tuxstudio.png" "$BUILD/recipe/de.newtox.TuxStudio.png"
+cp "$ROOT/data/orbit.png" "$BUILD/recipe/de.newtox.Orbit.png"
 {
     ls "$BUILD"/wheel/pycairo-*.whl
     ls "$BUILD"/wheel/pygobject-*.whl
     echo "PySide6"
-    ls "$BUILD"/wheel/tuxstudio-*.whl
+    ls "$BUILD"/wheel/orbit-*.whl
 } > "$BUILD/recipe/requirements.txt"
 
 ARGS=(-p "$PYTHON_VERSION" --no-packaging)
@@ -142,7 +142,7 @@ bundle_set() {
             libgst*) ;;
             *) continue ;;
         esac
-        local private="libtuxstudio-${lib#lib}"
+        local private="liborbit-${lib#lib}"
         mv "$target/lib/$lib" "$target/lib/$private"
         patchelf --set-soname "$private" "$target/lib/$private"
         for file in "$target"/*.so "$target"/lib/*; do
@@ -172,7 +172,7 @@ bundle_gst_fallback() {
 
 bundle_gst_fallback
 
-ln -sfn de.newtox.TuxStudio.png "$APPDIR/.DirIcon"
+ln -sfn de.newtox.Orbit.png "$APPDIR/.DirIcon"
 for wrapper in "$APPDIR"/usr/bin/python*; do
     if [ -f "$wrapper" ] && head -c 2 "$wrapper" | grep -q '#!'; then
         sed -i 's|^"\$APPDIR/opt/python|exec "$APPDIR/opt/python|' "$wrapper"

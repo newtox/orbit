@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from tuxstudio.control import CommandError, Job, find_channel, find_scene, parse_gain, request
+from orbit.control import CommandError, Job, find_channel, find_scene, parse_gain, request
 
 SCENES = [{"name": "Gameplay"}, {"name": "Gleich geht's los"}, {"name": "Pause"}, {"name": "Pause lang"}]
 CHANNELS = [
@@ -83,7 +83,7 @@ def test_server_falls_back_when_main_thread_is_stuck(tmp_path):
     pytest.importorskip("PySide6")
     from PySide6.QtCore import QCoreApplication
 
-    from tuxstudio.control import ControlServer
+    from orbit.control import ControlServer
 
     app = QCoreApplication.instance() or QCoreApplication([])
     calls = []

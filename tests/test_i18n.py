@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from tuxstudio import i18n
+from orbit import i18n
 
-SRC = Path(__file__).parent.parent / "src" / "tuxstudio"
+SRC = Path(__file__).parent.parent / "src" / "orbit"
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 

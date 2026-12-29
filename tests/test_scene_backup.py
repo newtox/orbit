@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from tuxstudio import config
+from orbit import config
 
 
 def collection_cfg():

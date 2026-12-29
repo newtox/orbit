@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("gi")
 
-from tuxstudio.audio import capture_device, gain_to_volume
+from orbit.audio import capture_device, gain_to_volume
 
 
 def test_output_capture_uses_monitor():

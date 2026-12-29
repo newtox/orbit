@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tuxstudio"
+name = "orbit"
 dynamic = ["version"]
 description = "OBS-style recording and streaming studio for Linux with PipeWire, GStreamer and Qt"
 readme = "README.md"
@@ -17,20 +17,20 @@ dependencies = ["PySide6", "PyGObject"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.urls]
-Homepage = "https://github.com/newtox/tuxstudio"
-Issues = "https://github.com/newtox/tuxstudio/issues"
+Homepage = "https://github.com/newtox/orbit"
+Issues = "https://github.com/newtox/orbit/issues"
 
 [project.gui-scripts]
-tuxstudio = "tuxstudio.__main__:main"
+orbit = "orbit.__main__:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "tuxstudio.__version__" }
+version = { attr = "orbit.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-tuxstudio = ["locales/*.json", "resources/*.svg", "resources/*.png"]
+orbit = ["locales/*.json", "resources/*.svg", "resources/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -46,5 +46,5 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["B008"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/tuxstudio/gst.py" = ["E402"]
+"src/orbit/gst.py" = ["E402"]
 "tests/test_audio.py" = ["E402"]

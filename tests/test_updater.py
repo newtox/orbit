@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tuxstudio import updater
+from orbit import updater
 
 PAYLOAD = b"\x7fELF" + b"x" * 1000
 
@@ -14,12 +14,12 @@ class FakeResponse(io.BytesIO):
 
 
 def release_json(version="9.9.9", payload=PAYLOAD, digest=True):
-    asset = {"name": f"TuxStudio-{version}-x86_64.AppImage", "browser_download_url": "https://example/app",
+    asset = {"name": f"Orbit-{version}-x86_64.AppImage", "browser_download_url": "https://example/app",
              "size": len(payload)}
     if digest:
         asset["digest"] = "sha256:" + hashlib.sha256(payload).hexdigest()
     return {"tag_name": f"v{version}", "body": "Notes", "html_url": "https://example/release",
-            "assets": [{"name": "tuxstudio-9.9.9.tar.gz"}, asset]}
+            "assets": [{"name": "orbit-9.9.9.tar.gz"}, asset]}
 
 
 @pytest.mark.parametrize(("a", "b", "newer"), [
@@ -34,7 +34,7 @@ def test_latest_release_parses_the_appimage_asset():
     data = json.dumps(release_json()).encode()
     release = updater.latest_release(opener=lambda request: FakeResponse(data))
     assert release.version == "9.9.9"
-    assert release.asset_name == "TuxStudio-9.9.9-x86_64.AppImage"
+    assert release.asset_name == "Orbit-9.9.9-x86_64.AppImage"
     assert release.sha256 == hashlib.sha256(PAYLOAD).hexdigest()
     assert release.notes == "Notes"
 
@@ -48,7 +48,7 @@ def test_latest_release_wraps_network_errors():
 
 
 def test_download_replaces_the_appimage_in_place(tmp_path):
-    current = tmp_path / f"TuxStudio-{updater.__version__}-x86_64.AppImage"
+    current = tmp_path / f"Orbit-{updater.__version__}-x86_64.AppImage"
     current.write_bytes(b"old")
     release = updater.parse_release(release_json())
     seen = []
@@ -62,7 +62,7 @@ def test_download_replaces_the_appimage_in_place(tmp_path):
 
 
 def test_download_without_checksum(tmp_path):
-    current = tmp_path / "TuxStudio.AppImage"
+    current = tmp_path / "Orbit.AppImage"
     current.write_bytes(b"old")
     release = updater.parse_release(release_json(digest=False))
     path = updater.download(release, current, opener=lambda request: FakeResponse(PAYLOAD))
@@ -71,7 +71,7 @@ def test_download_without_checksum(tmp_path):
 
 
 def test_download_rejects_wrong_checksum(tmp_path):
-    current = tmp_path / "TuxStudio.AppImage"
+    current = tmp_path / "Orbit.AppImage"
     current.write_bytes(b"old")
     release = updater.parse_release(release_json())
     release.sha256 = "0" * 64
@@ -82,7 +82,7 @@ def test_download_rejects_wrong_checksum(tmp_path):
 
 
 def test_download_can_be_cancelled(tmp_path):
-    current = tmp_path / "TuxStudio.AppImage"
+    current = tmp_path / "Orbit.AppImage"
     current.write_bytes(b"old")
     release = updater.parse_release(release_json())
     with pytest.raises(updater.Cancelled):
@@ -99,7 +99,7 @@ def test_clean_environment_drops_the_old_mount():
 
 
 def test_relaunch_command_prefers_the_appimage(monkeypatch):
-    monkeypatch.setenv("APPIMAGE", "/home/justin/TuxStudio.AppImage")
-    assert updater.relaunch_command() == ["/home/justin/TuxStudio.AppImage"]
+    monkeypatch.setenv("APPIMAGE", "/home/justin/Orbit.AppImage")
+    assert updater.relaunch_command() == ["/home/justin/Orbit.AppImage"]
     monkeypatch.delenv("APPIMAGE")
-    assert updater.relaunch_command()[1:] == ["-m", "tuxstudio"]
+    assert updater.relaunch_command()[1:] == ["-m", "orbit"]

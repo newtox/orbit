@@ -7,7 +7,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 
-from tuxstudio.watchdog import Watchdog, prune  # noqa: E402
+from orbit.watchdog import Watchdog, prune  # noqa: E402
 
 
 def test_watchdog_writes_stacks_when_main_thread_blocks(tmp_path):

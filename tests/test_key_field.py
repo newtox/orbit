@@ -4,7 +4,7 @@ pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
 from PySide6.QtCore import QKeyCombination, Qt
 
-from tuxstudio.ui.key_field import blocks_typing, combination
+from orbit.ui.key_field import blocks_typing, combination
 
 SHIFT = Qt.KeyboardModifier.ShiftModifier
 CTRL = Qt.KeyboardModifier.ControlModifier
