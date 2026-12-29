@@ -1,5 +1,6 @@
 import os
 import secrets
+import time
 
 from gi.repository import Gio, GLib
 
@@ -18,36 +19,63 @@ CURSOR_EMBEDDED = 2
 
 PERSIST_PERMANENT = 2
 
-_registered = False
+_connection = None
+_app_id_error = ""
 
 
 def _bus():
-    return Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    return _connection or Gio.bus_get_sync(Gio.BusType.SESSION, None)
 
 
-def register_app(app_id):
-    """Tells the desktop portal our app ID, once, so permissions are stored for Orbit.
-    Errors are ignored, older portals don't have the registry.
+def _private_bus():
+    """A new session bus connection. The portal remembers the app ID per connection from the first call on,
+    so every attempt to set it needs a fresh one.
     """
-    global _registered
-    if _registered:
+    return Gio.DBusConnection.new_for_address_sync(
+        Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None),
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+        None, None)
+
+
+def register_app(app_id, attempts=5):
+    """Tells the desktop portal our app ID, once, so permissions are stored for Orbit.
+    Global shortcuts don't work without it. Tries again for a moment, because the portal
+    may not have noticed a new menu entry yet. If it fails for good, the reason is kept
+    for app_id_error() and Orbit goes on without an ID.
+    """
+    global _connection, _app_id_error
+    if _connection is not None:
         return
-    _registered = True
-    try:
-        bus = _bus()
-        bus.call_sync(
-            BUS_NAME,
-            OBJECT_PATH,
-            "org.freedesktop.host.portal.Registry",
-            "Register",
-            GLib.Variant("(sa{sv})", (app_id, {})),
-            None,
-            Gio.DBusCallFlags.NONE,
-            -1,
-            None,
-        )
-    except GLib.Error:
-        pass
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(0.3)
+        try:
+            bus = _private_bus()
+            bus.call_sync(
+                BUS_NAME,
+                OBJECT_PATH,
+                "org.freedesktop.host.portal.Registry",
+                "Register",
+                GLib.Variant("(sa{sv})", (app_id, {})),
+                None,
+                Gio.DBusCallFlags.NONE,
+                -1,
+                None,
+            )
+            _connection, _app_id_error = bus, ""
+            return
+        except GLib.Error as error:
+            _app_id_error = error.message
+            # Older portals have no registry, trying again wouldn't help.
+            if any(error.matches(Gio.dbus_error_quark(), code) for code in (
+                    Gio.DBusError.UNKNOWN_METHOD, Gio.DBusError.UNKNOWN_INTERFACE,
+                    Gio.DBusError.UNKNOWN_OBJECT, Gio.DBusError.SERVICE_UNKNOWN)):
+                return
+
+
+def app_id_error():
+    """Why the portal didn't accept our app ID, empty if it did."""
+    return _app_id_error
 
 
 class PortalClient:
@@ -297,7 +325,7 @@ class GlobalShortcuts(PortalClient):
             self.subscribe("ShortcutsChanged", self._changed)
             self.create_session(self._bind)
         except GLib.Error as error:
-            self.fail(error.message)
+            self.fail(" – ".join(filter(None, (error.message, app_id_error()))))
 
     def _bind(self):
         """Registers the shortcuts with their description and suggested keys."""

@@ -31,7 +31,7 @@ def quote_exec(path):
     return f'"{escaped}"'
 
 
-def render(exec_path):
+def render(exec_path, hidden=False):
     """The content of the app menu entry that starts the given program."""
     return "\n".join([
         "[Desktop Entry]",
@@ -44,6 +44,7 @@ def render(exec_path):
         f"Exec={quote_exec(exec_path)}",
         f"Icon={DESKTOP_ID}",
         "Terminal=false",
+        *(["NoDisplay=true"] if hidden else []),
         "Categories=AudioVideo;Video;Recorder;",
         "Keywords=obs;stream;record;screencast;broadcast;twitch;youtube;",
         f"StartupWMClass={DESKTOP_ID}",
@@ -61,13 +62,18 @@ def read_entry():
 
 
 def is_installed(exec_path):
-    """Whether the app menu entry exists and points to this program."""
-    return quote_exec(exec_path) in read_entry()
+    """Whether the app menu shows an entry that points to this program."""
+    return quote_exec(exec_path) in read_entry() and not is_hidden()
+
+
+def is_hidden():
+    """Whether there is only the entry from prepare(), which the app menu doesn't show."""
+    return "NoDisplay=true" in read_entry().splitlines()
 
 
 def is_appimage_entry():
     """Whether the menu entry was made for an AppImage, rather than by a package."""
-    return "X-AppImage-Version=" in read_entry()
+    return "X-AppImage-Version=" in read_entry() and not is_hidden()
 
 
 def _refresh():
@@ -77,14 +83,24 @@ def _refresh():
         subprocess.run([tool, str(entry_path().parent)], capture_output=True, timeout=10)
 
 
-def install(exec_path, save_icon):
-    """Adds Orbit to the app menu. save_icon writes the icon to the given path.
-    Returns the path of the menu entry.
+def prepare(exec_path, save_icon):
+    """Makes sure there is an entry that points to the running AppImage, because the desktop portal
+    only accepts our app ID with one. Without a visible entry it's hidden from the app menu.
+    An entry that wasn't made for an AppImage is left alone.
+    """
+    if quote_exec(exec_path) in read_entry() or read_entry() and "X-AppImage-Version=" not in read_entry():
+        return
+    install(exec_path, save_icon, hidden=not is_appimage_entry())
+
+
+def install(exec_path, save_icon, hidden=False):
+    """Adds Orbit to the app menu, or only for the desktop portal if hidden, see prepare().
+    save_icon writes the icon to the given path. Returns the path of the menu entry.
     """
     icon_path().parent.mkdir(parents=True, exist_ok=True)
     save_icon(str(icon_path()))
     entry_path().parent.mkdir(parents=True, exist_ok=True)
-    entry_path().write_text(render(exec_path), "utf-8")
+    entry_path().write_text(render(exec_path, hidden), "utf-8")
     _refresh()
     return entry_path()
 

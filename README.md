@@ -116,7 +116,7 @@ Enable them under *Settings → Shortcuts → Enable global shortcuts*. KDE asks
 
 Every audio channel in the mixer has its own shortcut, including audio sources from other scenes. After adding or renaming one, open the settings once so that Orbit registers it with the desktop.
 
-Global shortcuts need a desktop that implements the GlobalShortcuts portal, such as KDE Plasma 5.27 or newer.
+Global shortcuts need a desktop that implements the GlobalShortcuts portal, such as KDE Plasma 5.27 or newer. The portal only accepts programs with an app menu entry, so the AppImage creates one that stays hidden from the menu unless you add Orbit to it.
 
 ## When Orbit stops responding
 

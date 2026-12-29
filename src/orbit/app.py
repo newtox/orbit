@@ -1,8 +1,9 @@
 import os
 import signal
+import subprocess
 import sys
 
-from . import config, portal, updater
+from . import config, desktop_entry, portal, updater
 from .constants import APP_ID, APP_TITLE, CONFIG_FILE, DESKTOP_ID
 from .gst import GLib, Gst, has, usable
 from .gst import init as init_gstreamer
@@ -138,6 +139,12 @@ def run(argv):
             None, APP_TITLE,
             tr("Some features are unavailable because packages are missing:\n\n{names}", names="\n".join(optional)))
 
+    appimage = desktop_entry.current_appimage()
+    if appimage is not None:
+        try:
+            desktop_entry.prepare(appimage, lambda path: app_icon().save(path))
+        except (OSError, subprocess.SubprocessError) as error:
+            print(error, file=sys.stderr)
     portal.register_app(DESKTOP_ID)
     window = MainWindow(cfg)
     window.show()
