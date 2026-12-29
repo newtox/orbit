@@ -5,7 +5,7 @@ from orbit.accents import ACCENTS, DEFAULT_ACCENT, accent_colors, accent_names
 
 def test_every_accent_has_a_label():
     assert {name for name, _label in accent_names()} == set(ACCENTS)
-    assert DEFAULT_ACCENT == "pink"
+    assert DEFAULT_ACCENT == "violet"
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])

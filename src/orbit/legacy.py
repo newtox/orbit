@@ -1,7 +1,9 @@
+import json
 import os
 import shutil
 import socket
 
+from .accents import DEFAULT_ACCENT
 from .constants import APP_ID, CONFIG_DIR, CONFIG_FILE, DATA_DIR
 from .control import socket_path
 
@@ -48,4 +50,16 @@ def take_over():
                         ignore=shutil.ignore_patterns("cache", "Singleton*", "*.lock"))
     _put_aside(CONFIG_DIR)
     shutil.copytree(CONFIG_DIR.with_name(OLD_ID), CONFIG_DIR)
+    _use_new_accent()
     (CONFIG_DIR / MARKER).touch()
+
+
+def _use_new_accent():
+    """Pink was the default while it was the color of the icon. Now the icon and the default are violet."""
+    try:
+        data = json.loads(CONFIG_FILE.read_text("utf-8"))
+        if data["accent"] == "pink":
+            data["accent"] = DEFAULT_ACCENT
+            CONFIG_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), "utf-8")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass

@@ -40,13 +40,13 @@ def test_settings_backups_and_logins_are_copied(home):
 
 
 def test_settings_from_before_tuxstudio_are_put_aside(home):
-    for name, text in (("orbit", '{"from": "0.6"}'), ("tuxstudio", '{"from": "0.8"}')):
+    for name, text in (("orbit", '{"from": "0.6"}'), ("tuxstudio", '{"from": "0.8", "accent": "pink"}')):
         (home / "config" / name).mkdir(parents=True)
         (home / "config" / name / "config.json").write_text(text)
         (home / "share" / name / "browser").mkdir(parents=True)
         (home / "share" / name / "browser" / name).touch()
     legacy.take_over()
-    assert json.loads((home / "config" / "orbit" / "config.json").read_text()) == {"from": "0.8"}
+    assert json.loads((home / "config" / "orbit" / "config.json").read_text()) == {"from": "0.8", "accent": "violet"}
     assert (home / "config" / "orbit-0.6" / "config.json").read_text() == '{"from": "0.6"}'
     assert [path.name for path in (home / "share" / "orbit" / "browser").iterdir()] == ["tuxstudio"]
     assert not legacy.can_take_over()

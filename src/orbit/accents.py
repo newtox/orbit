@@ -2,18 +2,20 @@ from .i18n import tr
 
 # The main and the second color of each accent, per theme. The names are what the config stores.
 ACCENTS = {
-    "violet": {"dark": ("#8b6cff", "#22c3ff"), "light": ("#6a4cff", "#0aa7e6")},
+    "violet": {"dark": ("#9a63f5", "#c77bff"), "light": ("#7a3be8", "#b05cf0")},
     "blue": {"dark": ("#4a7dff", "#22c3ff"), "light": ("#2f62f0", "#0aa7e6")},
     "green": {"dark": ("#17a673", "#22b8cf"), "light": ("#0f8a5c", "#1597c4")},
     "pink": {"dark": ("#f0487a", "#a06bff"), "light": ("#d92f64", "#8a55f0")},
+    "orange": {"dark": ("#e8680c", "#f2921a"), "light": ("#cc5503", "#e27c0c")},
 }
 # The color of the app icon.
-DEFAULT_ACCENT = "pink"
+DEFAULT_ACCENT = "violet"
 
 
 def accent_names():
     """All accents as (name, label) for the menu."""
-    return [("violet", tr("Violet")), ("blue", tr("Blue")), ("green", tr("Green")), ("pink", tr("Pink"))]
+    return [("violet", tr("Violet")), ("blue", tr("Blue")), ("green", tr("Green")), ("pink", tr("Pink")),
+            ("orange", tr("Orange"))]
 
 
 def _rgb(color):
