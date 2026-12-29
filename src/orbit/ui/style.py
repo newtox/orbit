@@ -93,6 +93,8 @@ QPushButton#primary { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0
 QPushButton#primary:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #9b82ff, stop:1 #4dd0ff); }
 QPushButton#control { font-weight: 700; padding: 9px 14px; text-align: left; }
 QPushButton#control[active="true"] { background: $danger; border-color: $danger; color: white; }
+QPushButton#key { font-weight: 600; padding: 5px 12px; }
+QPushButton#key:focus { border-color: $accent; }
 QPushButton#mute { font-weight: 800; }
 QPushButton#mute:checked { background: $danger; border-color: $danger; color: white; }
 

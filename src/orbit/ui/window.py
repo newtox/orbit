@@ -10,8 +10,10 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from .. import __version__, browser, config, desktop_entry, updater
 from ..constants import APP_TITLE, REPO_URL
 from ..engine import Engine
-from ..gst import PipelineError
+from ..gst import GLib, PipelineError
 from ..i18n import available_languages, tr
+from ..kde_shortcuts import KdeShortcuts, key_text
+from ..kde_shortcuts import available as kde_shortcuts_available
 from ..outputs import Output
 from ..portal import GlobalShortcuts
 from ..sources import AUDIO_KIND, CAPTURE_TYPES, TYPES, default_settings, is_audio, type_label
@@ -177,6 +179,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.shortcuts = None
         self.shortcuts_bound = None
         self.shortcuts_error = ""
+        self.shortcut_recorder = None
         if self.cfg["hotkeys"].get("enabled"):
             QtCore.QTimer.singleShot(500, self._start_shortcuts)
         if self.cfg["updates"].get("check", True):
@@ -1475,7 +1478,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for sid, channel in self._shortcut_channels().items():
             items.append((sid, tr("Mute/unmute {name}", name=channel_title(channel)), triggers.get(sid, "")))
         for n in range(1, 10):
-            items.append((f"scene-{n}", tr("Switch to scene {n}", n=n), f"CTRL+SHIFT+{n}"))
+            items.append((f"scene-{n}", tr("Switch to scene {n}", n=n), f"CTRL+ALT+{n}"))
         return items
 
     def _refresh_shortcuts(self):
@@ -1485,23 +1488,30 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.shortcuts is not None and self.shortcuts.shortcuts != self.shortcut_list():
             self._start_shortcuts()
 
-    def _start_shortcuts(self):
-        """Registers the global shortcuts with the desktop portal."""
+    def _start_shortcuts(self, portal=False):
+        """Registers the global shortcuts: with KDE's own service, where Orbit can set the keys itself,
+        or on other desktops with the portal.
+        """
         if self.shortcuts is not None:
             self.shortcuts.close()
         self.shortcuts_bound = None
         self.shortcuts_error = ""
-        self.shortcuts = GlobalShortcuts(self.shortcut_list(), self._on_shortcut, self._on_shortcuts_bound,
-                                         self._on_shortcuts_failed)
+        backend = KdeShortcuts if kde_shortcuts_available() and not portal else GlobalShortcuts
+        self.shortcuts = backend(self.shortcut_list(), self._on_shortcut, self._on_shortcuts_bound,
+                                 self._on_shortcuts_failed)
         self.shortcuts.start()
         self.shortcutsChanged.emit()
 
     def _on_shortcuts_bound(self, bound):
+        if self.shortcuts_bound is None:
+            self.statusBar().showMessage(tr("Global shortcuts active ({n})", n=sum(map(bool, bound.values()))), 8000)
         self.shortcuts_bound = bound
-        self.statusBar().showMessage(tr("Global shortcuts active ({n})", n=len(bound)), 8000)
         self.shortcutsChanged.emit()
 
-    def _on_shortcuts_failed(self, _client, message, _cancelled):
+    def _on_shortcuts_failed(self, client, message, _cancelled):
+        if isinstance(client, KdeShortcuts):
+            self._start_shortcuts(portal=True)
+            return
         self.shortcuts = None
         self.shortcuts_bound = None
         self.shortcuts_error = message
@@ -1522,6 +1532,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.shortcuts_error = ""
         self.shortcutsChanged.emit()
 
+    def shortcuts_editable(self):
+        """Whether the keys are set in Orbit, rather than in the desktop's own dialog."""
+        if self.shortcuts is None:
+            return kde_shortcuts_available()
+        return isinstance(self.shortcuts, KdeShortcuts)
+
+    def set_shortcut_key(self, sid, key):
+        """Changes a shortcut's key, or removes it with None. Returns an error message, or None if it worked."""
+        if not isinstance(self.shortcuts, KdeShortcuts):
+            return None
+        try:
+            user = self.shortcuts.conflict(sid, key) if key is not None else None
+            if user:
+                return tr("{key} is already used by: {name}", key=key_text(key), name=user)
+            self.shortcuts.set_key(sid, key)
+        except GLib.Error as error:
+            return tr("Global shortcuts: {error}", error=error.message)
+        return None
+
     def configure_shortcuts(self):
         """Opens the desktop's dialog to change the shortcut keys. Desktops whose portal can't do that
         get the KDE system settings, or an explanation where to change the keys.
@@ -1539,6 +1568,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_shortcut(self, sid):
         """Runs a pressed global shortcut: stream, record, mute an audio channel or switch scene."""
+        if self.shortcut_recorder is not None:
+            self.shortcut_recorder(sid)
+            return
         if sid == "toggle-stream":
             self._toggle_output("stream")
         elif sid == "toggle-record":

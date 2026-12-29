@@ -4,6 +4,7 @@ from .style import COLORS
 
 PATHS = {
     "plus": '<path d="M12 5v14M5 12h14"/>',
+    "close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     "minus": '<path d="M5 12h14"/>',
     "up": '<path d="M6 15l6-6 6 6"/>',
     "down": '<path d="M6 9l6 6 6-6"/>',
