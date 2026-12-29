@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("gi")
 
-from orbit import gst
+from tuxstudio import gst
 
 
 def test_fallback_set_matches_host_version(tmp_path):

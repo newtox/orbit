@@ -8,8 +8,8 @@ pytest.importorskip("gi")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 QtCore = pytest.importorskip("PySide6.QtCore")
 
-from orbit import config  # noqa: E402
-from orbit.gst import Gst, has  # noqa: E402
+from tuxstudio import config  # noqa: E402
+from tuxstudio.gst import Gst, has  # noqa: E402
 
 Gst.init(None)
 if not all(has(name) for name in ("compositor", "videotestsrc", "videoflip", "tee", "imagefreeze")):
@@ -45,7 +45,7 @@ def item(item_id, source_id):
 
 @pytest.fixture
 def engine(app):
-    from orbit.engine import Engine
+    from tuxstudio.engine import Engine
 
     cfg = config.normalize(config.merge(config.DEFAULTS, {}))
     cfg["video"].update(width=320, height=180, fps=30, renderer="cpu")

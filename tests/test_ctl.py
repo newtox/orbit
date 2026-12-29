@@ -1,6 +1,6 @@
 import pytest
 
-from orbit import ctl
+from tuxstudio import ctl
 
 
 @pytest.mark.parametrize("command", ["status", "scenes", "scene", "channels", "mute", "unmute", "volume",
@@ -10,7 +10,7 @@ def test_every_command_has_help_with_examples(command, capsys):
         ctl.build_parser().parse_args([command, "--help"])
     assert exit_info.value.code == 0
     text = capsys.readouterr().out
-    assert f"orbit ctl {command}" in text
+    assert f"tuxstudio ctl {command}" in text
     assert "Examples:" in text
 
 

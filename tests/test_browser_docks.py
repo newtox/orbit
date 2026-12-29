@@ -2,7 +2,7 @@ import pytest
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 
-from orbit.ui import browser_docks as docks  # noqa: E402
+from tuxstudio.ui import browser_docks as docks  # noqa: E402
 
 
 @pytest.mark.parametrize(("text", "name"), [

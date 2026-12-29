@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("gi")
 
-from orbit import filters
+from tuxstudio import filters
 
 
 def test_defaults_cover_all_kinds():

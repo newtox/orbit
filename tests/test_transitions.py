@@ -1,6 +1,6 @@
 import pytest
 
-from orbit.transitions import KINDS, ease, state
+from tuxstudio.transitions import KINDS, ease, state
 
 
 def test_ease_bounds():

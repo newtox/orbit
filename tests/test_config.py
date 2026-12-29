@@ -1,6 +1,6 @@
 import json
 
-from orbit import config
+from tuxstudio import config
 
 
 def test_merge_keeps_user_values_and_adds_defaults():
@@ -69,7 +69,7 @@ def test_mixer_channels_become_sources_in_every_scene():
     data = {
         "audio": [
             {"id": "desktop", "kind": "output", "name": "", "device": "", "gain": 0.0, "muted": False},
-            {"id": "spot", "kind": "output", "name": "Spotify", "device": "orbit-app:spotify",
+            {"id": "spot", "kind": "output", "name": "Spotify", "device": "tuxstudio-app:spotify",
              "device_label": "Spotify", "gain": -6.0, "muted": True, "color": "#ff0000"},
             {"id": "mic2", "kind": "input", "name": "", "device": "alsa_input.usb", "device_label": "Rode",
              "gain": 0.0, "muted": False},
@@ -82,7 +82,7 @@ def test_mixer_channels_become_sources_in_every_scene():
     sources = {source["id"]: source for source in cfg["sources"]}
     assert sources["spot"]["type"] == "audio_output"
     assert sources["spot"]["name"] == "Spotify"
-    assert sources["spot"]["device"] == "orbit-app:spotify"
+    assert sources["spot"]["device"] == "tuxstudio-app:spotify"
     assert sources["spot"]["gain"] == -6.0 and sources["spot"]["muted"] is True
     assert sources["spot"]["color"] == "#ff0000"
     assert sources["mic2"]["type"] == "audio_input"

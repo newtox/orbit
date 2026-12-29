@@ -2,16 +2,23 @@
 set -e
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
-APP_DIR="$HOME/.local/share/orbit/app"
-BIN="$HOME/.local/bin/orbit"
-DESKTOP="$HOME/.local/share/applications/de.newtox.Orbit.desktop"
-ICON="$HOME/.local/share/icons/hicolor/256x256/apps/de.newtox.Orbit.png"
+APP_DIR="$HOME/.local/share/tuxstudio/app"
+BIN="$HOME/.local/bin/tuxstudio"
+DESKTOP="$HOME/.local/share/applications/de.newtox.TuxStudio.desktop"
+ICON="$HOME/.local/share/icons/hicolor/256x256/apps/de.newtox.TuxStudio.png"
+OLD_BIN="$HOME/.local/bin/orbit"
 
 if [ "$1" = "--uninstall" ]; then
-    pkill -f "python3 -m orbit" 2>/dev/null || true
+    pkill -f "python3 -m tuxstudio" 2>/dev/null || true
     rm -rf "$APP_DIR" "$BIN" "$DESKTOP" "$ICON"
-    echo "Orbit removed. Your settings are kept in ~/.config/orbit"
+    [ -L "$OLD_BIN" ] && rm -f "$OLD_BIN"
+    echo "TuxStudio removed. Your settings are kept in ~/.config/tuxstudio"
     exit 0
+fi
+
+if pgrep -u "$(id -u)" -f "python3 -m orbit" >/dev/null; then
+    echo "Orbit is still running. Please quit it and run this script again."
+    exit 1
 fi
 
 pkgs=()
@@ -41,22 +48,30 @@ fi
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR" "$(dirname "$BIN")" "$(dirname "$DESKTOP")"
-cp -r "$SRC/src/orbit" "$APP_DIR/"
+cp -r "$SRC/src/tuxstudio" "$APP_DIR/"
 find "$APP_DIR" -name "__pycache__" -type d -prune -exec rm -rf {} +
 
 cat > "$BIN" <<EOS
 #!/bin/sh
-PYTHONPATH="$APP_DIR\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m orbit "\$@"
+PYTHONPATH="$APP_DIR\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m tuxstudio "\$@"
 EOS
 chmod 755 "$BIN"
 
-install -Dm644 "$SRC/data/orbit.png" "$ICON"
-sed "s|^Exec=.*|Exec=$BIN|" "$SRC/data/de.newtox.Orbit.desktop" > "$DESKTOP"
+install -Dm644 "$SRC/data/tuxstudio.png" "$ICON"
+sed "s|^Exec=.*|Exec=$BIN|" "$SRC/data/de.newtox.TuxStudio.desktop" > "$DESKTOP"
+
+# TuxStudio was called Orbit before. The old command stays as a link, so hotkeys that use it keep working.
+if [ -d "$HOME/.local/share/orbit/app" ]; then
+    rm -rf "$HOME/.local/share/orbit/app" "$HOME/.local/share/applications/de.newtox.Orbit.desktop" \
+        "$HOME/.local/share/icons/hicolor/256x256/apps/de.newtox.Orbit.png" "$OLD_BIN"
+    ln -s "$BIN" "$OLD_BIN"
+    echo "Replaced Orbit. TuxStudio takes over your scenes and settings on its first start."
+fi
 update-desktop-database "$(dirname "$DESKTOP")" 2>/dev/null || true
 gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 
 echo
-echo "Done! Start Orbit from your application menu or with: orbit"
+echo "Done! Start TuxStudio from your application menu or with: tuxstudio"
 case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *) echo "Note: ~/.local/bin is not in your PATH – use the full path $BIN." ;;

@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip("gi")
 
-from orbit import gst  # noqa: E402
-from orbit.gst import Gst  # noqa: E402
+from tuxstudio import gst  # noqa: E402
+from tuxstudio.gst import Gst  # noqa: E402
 
 gst.init()
 ENCODER = next((name for name in ("x264enc", "openh264enc") if gst.has(name)), None)
@@ -14,7 +14,7 @@ AAC = next((name for name in ("avenc_aac", "fdkaacenc", "voaacenc") if gst.has(n
 if not (ENCODER and AAC and gst.has("mp4mux") and gst.has("qtdemux")):
     pytest.skip("GStreamer encoders or mp4mux missing", allow_module_level=True)
 
-from orbit.outputs import remux_mp4  # noqa: E402
+from tuxstudio.outputs import remux_mp4  # noqa: E402
 
 
 def top_boxes(path):

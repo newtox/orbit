@@ -1,9 +1,9 @@
-from orbit import desktop_entry
+from tuxstudio import desktop_entry
 
 
 def test_install_and_remove(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    appimage = tmp_path / "Apps" / "Orbit $1-x86_64.AppImage"
+    appimage = tmp_path / "Apps" / "TuxStudio $1-x86_64.AppImage"
     desktop_entry.install(appimage, lambda path: open(path, "wb").write(b"png"))
     text = desktop_entry.entry_path().read_text("utf-8")
     assert 'Exec="' in text and "\\$1" in text
@@ -18,7 +18,7 @@ def test_install_and_remove(tmp_path, monkeypatch):
 def test_install_script_entry_is_not_an_appimage_entry(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     desktop_entry.entry_path().parent.mkdir(parents=True)
-    desktop_entry.entry_path().write_text("[Desktop Entry]\nExec=/home/justin/.local/bin/orbit\n", "utf-8")
+    desktop_entry.entry_path().write_text("[Desktop Entry]\nExec=/home/justin/.local/bin/tuxstudio\n", "utf-8")
     assert not desktop_entry.is_appimage_entry()
 
 
@@ -50,7 +50,7 @@ def test_prepare_keeps_a_visible_entry_visible(tmp_path, monkeypatch):
 def test_prepare_leaves_the_install_script_entry_alone(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     desktop_entry.entry_path().parent.mkdir(parents=True)
-    text = "[Desktop Entry]\nExec=/home/justin/.local/bin/orbit\n"
+    text = "[Desktop Entry]\nExec=/home/justin/.local/bin/tuxstudio\n"
     desktop_entry.entry_path().write_text(text, "utf-8")
-    desktop_entry.prepare(tmp_path / "Orbit.AppImage", save_png)
+    desktop_entry.prepare(tmp_path / "TuxStudio.AppImage", save_png)
     assert desktop_entry.read_entry() == text

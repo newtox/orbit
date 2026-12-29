@@ -7,7 +7,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QEventLoop  # noqa: E402
 
-from orbit import config, engine, gst, sources  # noqa: E402
+from tuxstudio import config, engine, gst, sources  # noqa: E402
 
 gst.init()
 Gst = gst.Gst
