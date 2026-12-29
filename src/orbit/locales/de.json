@@ -450,5 +450,16 @@
   "signal: not connected, retrying": "Signal: nicht verbunden, versuche es erneut",
   "signal: silence": "Signal: Stille",
   "signal: {db} dB": "Signal: {db} dB",
-  "{ms} ms late": "{ms} ms verspätet"
+  "{ms} ms late": "{ms} ms verspätet",
+  "\"{name}\" is hidden": "„{name}“ ist ausgeblendet",
+  "\"{name}\" is shown": "„{name}“ ist eingeblendet",
+  "No source in this scene matches \"{name}\"": "Keine Quelle in dieser Szene passt zu „{name}“",
+  "Prints scenes, sources, audio channels, stream and recording as JSON, for scripts and other programs.": "Gibt Szenen, Quellen, Audiokanäle, Stream und Aufnahme als JSON aus, für Skripte und andere Programme.",
+  "SOURCE": "QUELLE",
+  "Shows or hides a source in the active scene, by name. Without show or hide it is switched over.": "Blendet eine Quelle der aktiven Szene ein oder aus, über ihren Namen. Ohne show oder hide wird umgeschaltet.",
+  "Unknown mode: {name}": "Unbekannter Modus: {name}",
+  "name of the source": "Name der Quelle",
+  "print the state as JSON, for scripts": "den Zustand als JSON ausgeben, für Skripte",
+  "show or hide a source": "eine Quelle ein- oder ausblenden",
+  "show, hide or toggle": "show (einblenden), hide (ausblenden) oder toggle (umschalten)"
 }

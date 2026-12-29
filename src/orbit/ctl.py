@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 import textwrap
 
@@ -69,6 +70,17 @@ def build_parser():
                      ["orbit ctl scene 2", "orbit ctl scene \"Gleich geht's los\"", "orbit ctl scene pause --cut"]))
     sub.add_argument("scene", metavar=tr("SCENE"), help=tr("number or name of the scene"))
     sub.add_argument("--cut", action="store_true", help=tr("switch at once, without the transition"))
+    sub = finish(add("source", tr("show or hide a source"),
+                     tr("Shows or hides a source in the active scene, by name. Without show or hide it is "
+                        "switched over."),
+                     ["orbit ctl source Webcam", "orbit ctl source Webcam hide"]))
+    sub.add_argument("source", metavar=tr("SOURCE"), help=tr("name of the source"))
+    sub.add_argument("mode", nargs="?", choices=("show", "hide", "toggle"), default="toggle",
+                     help=tr("show, hide or toggle"))
+    finish(add("state", tr("print the state as JSON, for scripts"),
+               tr("Prints scenes, sources, audio channels, stream and recording as JSON, for scripts and "
+                  "other programs."),
+               ["orbit ctl state"]))
     finish(add("channels", tr("list the audio channels with their numbers"),
                tr("Lists the audio channels of the mixer for the current scene: number, name, internal id "
                   "and volume or mute state. Desktop audio and microphone always have the ids \"desktop\" "
@@ -137,5 +149,6 @@ def main(argv):
         print(tr("Note: the Orbit window does not respond, the command went straight to the pipeline."),
               file=sys.stderr)
     stream = sys.stdout if reply.get("ok") else sys.stderr
-    print(reply.get("message", ""), file=stream)
+    data = reply.get("data")
+    print(json.dumps(data, indent=2, ensure_ascii=False) if data else reply.get("message", ""), file=stream)
     return 0 if reply.get("ok") else 1

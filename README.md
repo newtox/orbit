@@ -153,6 +153,8 @@ The updater replaces the AppImage under the same name, so the alias keeps workin
 | `orbit ctl status` | Active scene, stream and recording with their running time, every audio channel with volume and signal | yes |
 | `orbit ctl scenes` | Lists the scenes with numbers, `*` marks the active one | yes |
 | `orbit ctl scene SCENE` | Switches scene with the transition set in Orbit, `--cut` switches at once | yes, as a cut |
+| `orbit ctl source SOURCE [show\|hide]` | Shows or hides a source in the active scene, without `show` or `hide` it is switched over | yes |
+| `orbit ctl state` | Everything as JSON, for scripts and programs like [TuxDeck](https://github.com/newtox/tuxdeck) | yes |
 | `orbit ctl channels` | Lists the audio channels with numbers, ids, volume and signal | yes |
 | `orbit ctl mute CHANNEL` | Mutes an audio channel | yes |
 | `orbit ctl unmute CHANNEL` | Unmutes an audio channel | yes |

@@ -1287,6 +1287,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.preview.update()
             self.schedule_save()
 
+    def set_item_visible(self, sid, visible):
+        """Shows or hides the item like a click on its eye, e.g. from orbit ctl."""
+        for row in range(self.source_list.count()):
+            item = self.source_list.item(row)
+            if item.data(ID_ROLE) == sid:
+                self.source_list.itemWidget(item).eye.setChecked(visible)
+
     def _set_locked(self, sid, locked):
         """Locks the item's position and size in the preview, or unlocks it."""
         source = self._find(sid)

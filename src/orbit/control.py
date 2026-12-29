@@ -14,7 +14,7 @@ FINISH_TIMEOUT = 30.0
 GAIN_MIN = -60.0
 GAIN_MAX = 6.0
 COMMANDS = (
-    "status", "scenes", "scene", "channels", "mute", "unmute", "volume",
+    "status", "state", "scenes", "scene", "source", "channels", "mute", "unmute", "volume",
     "start-stream", "stop-stream", "start-recording", "stop-recording",
 )
 
@@ -100,6 +100,28 @@ def find_channel(channels, wanted, title):
     if len(matches) == 1:
         return matches[0]
     raise CommandError(tr("No audio channel matches \"{name}\". See: orbit ctl channels", name=text))
+
+
+def find_item(items, wanted, title):
+    """Finds a source in the scene by the item's ID, exact name or a unique part of the name.
+
+    Args:
+        items: The scene's items.
+        wanted: What the user typed.
+        title: Returns an item's display name.
+
+    Raises:
+        CommandError: If no source or more than one matches.
+    """
+    text = str(wanted).strip()
+    lowered = text.casefold()
+    for item in items:
+        if item["id"] == text or title(item).casefold() == lowered:
+            return item
+    matches = [item for item in items if lowered and lowered in title(item).casefold()]
+    if len(matches) == 1:
+        return matches[0]
+    raise CommandError(tr("No source in this scene matches \"{name}\"", name=text))
 
 
 def parse_gain(value):
@@ -275,8 +297,10 @@ class ControlServer:
     def _execute(self, job, emergency):
         """Runs the command and turns its result or error into an answer."""
         try:
-            message = self.handler(job.command, job.args, emergency)
-            return {"ok": True, "message": message, "emergency": emergency}
+            result = self.handler(job.command, job.args, emergency)
+            if isinstance(result, dict):
+                return {"ok": True, "message": "", "emergency": emergency, "data": result}
+            return {"ok": True, "message": result, "emergency": emergency}
         except CommandError as exc:
             return {"ok": False, "message": str(exc), "emergency": emergency}
         except Exception as exc:
@@ -366,6 +390,61 @@ class Controller:
         for number, channel in enumerate(self.window.mixer_channels(), 1):
             lines.append("  " + self._channel_line(number, channel, signal=True))
         return "\n".join(lines)
+
+    def _source_title(self, item):
+        """The display name of the item's source."""
+        from .sources import type_label
+
+        source = self.engine.find_source(item["source"])
+        if source is None:
+            return ""
+        return source.get("name") or type_label(source["type"])
+
+    def _visual_items(self, scene):
+        """The scene's items that can be seen, so without the audio sources."""
+        from .sources import is_audio
+
+        return [item for item in scene["items"] if not is_audio(self.engine.find_source(item["source"]))]
+
+    def cmd_state(self, _args, _emergency):
+        """The same as status, but as data for other programs, e.g. a stream deck:
+        scenes with their sources, audio channels, and since when stream and recording run.
+        """
+        now = time.monotonic()
+
+        def seconds(kind):
+            started = getattr(self._output(kind), "started_monotonic", None)
+            return None if started is None else int(now - started)
+
+        return {
+            "version": __version__,
+            "scene": self.cfg["current_scene"],
+            "scenes": [{
+                "name": scene.get("name", ""),
+                "sources": [{"id": item["id"], "name": self._source_title(item), "visible": bool(item.get("visible"))}
+                            for item in self._visual_items(scene)],
+            } for scene in self.cfg["scenes"]],
+            "channels": [{"id": channel["id"], "name": self._title(channel), "muted": bool(channel.get("muted")),
+                          "gain": float(channel.get("gain", 0.0))} for channel in self.window.mixer_channels()],
+            "stream": seconds("stream"),
+            "recording": seconds("record"),
+        }
+
+    def cmd_source(self, args, emergency):
+        """Shows or hides a source in the current scene. Without a mode it's switched over."""
+        scene = self.cfg["scenes"][self.cfg["current_scene"]]
+        item = find_item(self._visual_items(scene), args.get("source", ""), self._source_title)
+        mode = args.get("mode") or "toggle"
+        if mode not in ("show", "hide", "toggle"):
+            raise CommandError(tr("Unknown mode: {name}", name=mode))
+        visible = not item.get("visible", True) if mode == "toggle" else mode == "show"
+        if emergency:
+            item["visible"] = visible
+            self.engine.apply_layout()
+        else:
+            self.window.set_item_visible(item["id"], visible)
+        name = self._source_title(item)
+        return tr("\"{name}\" is shown", name=name) if visible else tr("\"{name}\" is hidden", name=name)
 
     def cmd_scenes(self, _args, _emergency):
         current = self.cfg["current_scene"]
