@@ -38,6 +38,14 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 
 ![Filters](docs/filters.png)
 
+## Related programs
+
+Orbit works on its own, but it is part of a set of programs for streaming on Linux:
+
+- [Meteor](https://github.com/newtox/meteor): a soundboard that plays into your microphone
+- [Equinox](https://github.com/newtox/equinox): an audio mixer with virtual inputs and outputs, like Voicemeeter
+- [Rover](https://github.com/newtox/rover): your phone as a stream deck that controls the other three
+
 ## Requirements
 
 - Linux with PipeWire (including `pipewire-pulse`) and xdg-desktop-portal
@@ -105,11 +113,11 @@ Orbit copies your scenes, settings, backups and browser logins from TuxStudio on
 
 On Wayland, screen capture goes through the ScreenCast portal. Orbit asks the portal for a **permanent** permission (`persist_mode = 2`) and stores the **restore token** it gets back for every capture source. On the next start Orbit sends the token along and KDE restores the permission without a dialog.
 
-1. The **first time** the KDE dialog appears. Keep the option to allow restoring enabled.
-2. Every token works only once. Orbit stores the new token automatically after each start.
-3. Portal sessions stay open while Orbit runs, so changing the resolution or FPS does not show the dialog again either.
-4. Orbit registers with the portal as `de.newtox.Orbit`, which is why the install script adds the desktop entry.
-5. Requires Plasma 5.27 or newer (ScreenCast portal version 4+). Plasma 6 works reliably.
+1. The **first time** the KDE dialog appears. Keep the option to allow restoring enabled
+2. Every token works only once. Orbit stores the new token automatically after each start
+3. Portal sessions stay open while Orbit runs, so changing the resolution or FPS does not show the dialog again either
+4. Orbit registers with the portal as `de.newtox.Orbit`, which is why the install script adds the desktop entry
+5. Requires Plasma 5.27 or newer (ScreenCast portal version 4+). Plasma 6 works reliably
 
 To pick a different screen or window: *Properties → Choose a different source*.
 
@@ -227,10 +235,10 @@ The AppImage checks GitHub for a new release a few seconds after it starts. If t
 
 ## Usage tips
 
-- **Overlays**: add a *Browser* source and paste the overlay URL from StreamElements, Streamlabs or SoundAlerts. The default size is your canvas size, the background is transparent.
-- **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output (e.g. with Equinox), add an *Audio output capture* for that output to get a separate fader.
-- **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel.
-- **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`).
+- **Overlays**: add a *Browser* source and paste the overlay URL from StreamElements, Streamlabs or SoundAlerts. The default size is your canvas size, the background is transparent
+- **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output (e.g. with Equinox), add an *Audio output capture* for that output to get a separate fader
+- **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel
+- **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`)
 
 ### Backups
 
