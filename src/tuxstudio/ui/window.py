@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import __version__, browser, config, desktop_entry, updater
-from ..accents import accent_icon, accent_names
+from ..accents import accent_names
 from ..constants import APP_TITLE, REPO_URL
 from ..engine import Engine
 from ..gst import GLib, PipelineError
@@ -23,7 +23,7 @@ from ..transitions import KINDS
 from .browser_docks import BrowserDock, BrowserDocksDialog
 from .dialogs import AudioChannelDialog, SettingsDialog, SourceDialog, measure_text
 from .filters_dialog import FiltersDialog
-from .icons import TYPE_ICONS, app_icon, icon
+from .icons import TYPE_ICONS, accent_icon, app_icon, icon
 from .locate import install_path, reveal, show_location_label
 from .mixer import MixerPanel, channel_title
 from .preview import Preview

@@ -2,6 +2,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
+from ..accents import ACCENTS
 from .style import COLORS
 
 PATHS = {
@@ -113,3 +114,26 @@ def icon(name, color=None, checked=None, size=18):
 
 def app_icon():
     return QtGui.QImage(str(Path(__file__).resolve().parent.parent / "resources" / "icon.png"))
+
+
+def accent_icon(name):
+    """A dot in the accent's color. The checked one has a tick, because Qt shows an entry's icon
+    instead of its check mark. The white ring keeps the dot visible on a selected entry.
+    """
+    result = QtGui.QIcon()
+    for state in (QtGui.QIcon.State.Off, QtGui.QIcon.State.On):
+        dot = QtGui.QPixmap(64, 64)
+        dot.fill(QtCore.Qt.GlobalColor.transparent)
+        p = QtGui.QPainter(dot)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        p.setPen(QtGui.QPen(QtGui.QColor("white"), 6))
+        p.setBrush(QtGui.QColor(ACCENTS[name]["dark"][0]))
+        p.drawEllipse(5, 5, 54, 54)
+        if state == QtGui.QIcon.State.On:
+            p.setPen(QtGui.QPen(QtGui.QColor("white"), 8, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap,
+                                QtCore.Qt.PenJoinStyle.RoundJoin))
+            p.drawPolyline([QtCore.QPoint(20, 33), QtCore.QPoint(29, 42), QtCore.QPoint(45, 23)])
+        p.end()
+        for mode in (QtGui.QIcon.Mode.Normal, QtGui.QIcon.Mode.Active, QtGui.QIcon.Mode.Selected):
+            result.addPixmap(dot, mode, state)
+    return result
