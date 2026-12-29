@@ -6,6 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .accents import DEFAULT_ACCENT
 from .constants import CONFIG_DIR, CONFIG_FILE
 
 DEFAULT_AUDIO = [
@@ -16,6 +17,7 @@ DEFAULT_AUDIO = [
 DEFAULTS = {
     "language": "",
     "theme": "dark",
+    "accent": DEFAULT_ACCENT,
     "video": {"width": 1920, "height": 1080, "fps": 60, "renderer": "gpu"},
     "recording": {
         "path": str(Path.home() / "Videos"),

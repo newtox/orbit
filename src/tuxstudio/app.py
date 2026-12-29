@@ -124,7 +124,7 @@ def run(argv):
         os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --disable-gpu --disable-gpu-compositing".strip()
     if first_start:
         cfg["scenes"][0]["name"] = tr("Scene {n}", n=1)
-    apply_theme(app, cfg["theme"])
+    apply_theme(app, cfg["theme"], cfg["accent"])
 
     missing = [name for name in REQUIRED if not has(name)]
     if missing:

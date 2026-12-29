@@ -32,7 +32,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **Streaming** via RTMP with presets for Twitch and YouTube
 - **Hardware encoding** picked automatically: NVENC, VA-API (AMD/Intel), otherwise x264/OpenH264
 - Status bar with live/recording timer, CPU usage and frame rate
-- Movable docks with layout reset, dark, light and system theme
+- Movable docks with layout reset, dark, light and system theme with four accent colors
 - **Updates itself**: the AppImage finds new releases and installs them with one click
 - English and German interface
 

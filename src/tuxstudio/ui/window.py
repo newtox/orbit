@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import __version__, browser, config, desktop_entry, updater
+from ..accents import accent_icon, accent_names
 from ..constants import APP_TITLE, REPO_URL
 from ..engine import Engine
 from ..gst import GLib, PipelineError
@@ -575,6 +576,15 @@ class MainWindow(QtWidgets.QMainWindow):
             action.setChecked(self.cfg["theme"] == key)
             action.triggered.connect(lambda _c=False, k=key: self.set_theme(k))
             theme_group.addAction(action)
+        accent_menu = view.addMenu(tr("Accent color"))
+        self._mark(accent_menu.menuAction(), "palette")
+        accent_group = QtGui.QActionGroup(self)
+        for key, label in accent_names():
+            action = accent_menu.addAction(accent_icon(key), label)
+            action.setCheckable(True)
+            action.setChecked(self.cfg["accent"] == key)
+            action.triggered.connect(lambda _c=False, k=key: self.set_accent(k))
+            accent_group.addAction(action)
         lang_menu = view.addMenu(tr("Language"))
         self._mark(lang_menu.menuAction(), "language")
         lang_group = QtGui.QActionGroup(self)
@@ -1930,6 +1940,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.restyle()
         self.schedule_save()
 
+    def set_accent(self, name):
+        self.cfg["accent"] = name
+        self.restyle()
+        self.schedule_save()
+
     def _on_color_scheme(self, _scheme):
         """Follows the system's light or dark mode when the theme is set to system."""
         if self.cfg["theme"] == "system":
@@ -1937,7 +1952,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def restyle(self):
         """Applies the theme and redraws all icons in its colors."""
-        apply_theme(QtWidgets.QApplication.instance(), self.cfg["theme"])
+        apply_theme(QtWidgets.QApplication.instance(), self.cfg["theme"], self.cfg["accent"])
         for widget in self.findChildren(QtWidgets.QAbstractButton):
             name = widget.property("icon_name")
             if name:

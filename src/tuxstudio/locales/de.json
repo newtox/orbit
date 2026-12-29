@@ -462,5 +462,6 @@
   "print the state as JSON, for scripts": "den Zustand als JSON ausgeben, für Skripte",
   "show or hide a source": "eine Quelle ein- oder ausblenden",
   "show, hide or toggle": "show (einblenden), hide (ausblenden) oder toggle (umschalten)",
-  "Orbit is now called TuxStudio. Please quit the running Orbit first, then your scenes and settings are taken over.": "Orbit heißt jetzt TuxStudio. Bitte beende zuerst das laufende Orbit, dann werden deine Szenen und Einstellungen übernommen."
+  "Orbit is now called TuxStudio. Please quit the running Orbit first, then your scenes and settings are taken over.": "Orbit heißt jetzt TuxStudio. Bitte beende zuerst das laufende Orbit, dann werden deine Szenen und Einstellungen übernommen.",
+  "Accent color": "Akzentfarbe"
 }

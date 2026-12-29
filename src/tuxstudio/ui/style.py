@@ -5,6 +5,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
+from ..accents import DEFAULT_ACCENT, accent_colors
+
 RESOURCES = (Path(__file__).resolve().parent.parent / "resources").as_posix()
 
 THEMES = {
@@ -16,16 +18,11 @@ THEMES = {
         "text": "#ececf3",
         "muted": "#9c9db0",
         "border": "#33354a",
-        "strong": "#444763",
         "field": "#4b4e6a",
         "button": "#272838",
-        "hover": "#30324a",
-        "accent": "#8b6cff",
-        "accent2": "#22c3ff",
         "green": "#2fd08a",
         "amber": "#ffb547",
         "danger": "#ef4b5c",
-        "selection": "rgba(139, 108, 255, 0.35)",
         "selected": "#ffffff",
         "meter": "#13141a",
         "tick": "#5a5d78",
@@ -39,16 +36,11 @@ THEMES = {
         "text": "#1c1d29",
         "muted": "#6b6d80",
         "border": "#dcdeec",
-        "strong": "#bdb3f5",
         "field": "#c4c6dc",
         "button": "#ffffff",
-        "hover": "#eceaff",
-        "accent": "#6a4cff",
-        "accent2": "#0aa7e6",
         "green": "#1fa86c",
         "amber": "#e0920f",
         "danger": "#e03e50",
-        "selection": "rgba(106, 76, 255, 0.18)",
         "selected": "#1c1d29",
         "meter": "#e3e4ef",
         "tick": "#a5a8c0",
@@ -56,7 +48,7 @@ THEMES = {
     },
 }
 
-COLORS = dict(THEMES["dark"])
+COLORS = {**THEMES["dark"], **accent_colors(DEFAULT_ACCENT, "dark")}
 
 STYLE = Template("""
 QMainWindow, QDialog { background: $window; }
@@ -90,7 +82,7 @@ QPushButton:pressed { background: $accent; color: white; }
 QPushButton:disabled { color: $muted; }
 QPushButton#primary { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $accent, stop:1 $accent2);
     color: white; border: none; font-weight: 700; padding: 8px 18px; }
-QPushButton#primary:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #9b82ff, stop:1 #4dd0ff); }
+QPushButton#primary:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bright, stop:1 $bright2); }
 QPushButton#control { font-weight: 700; padding: 9px 14px; text-align: left; }
 QPushButton#control[active="true"] { background: $danger; border-color: $danger; color: white; }
 QPushButton#key { font-weight: 600; padding: 5px 12px; }
@@ -199,10 +191,11 @@ def resolve_theme(name, app=None):
     return "light" if hints.colorScheme() == Qt.ColorScheme.Light else "dark"
 
 
-def apply_theme(app, name="dark"):
-    """Applies the theme's colors to the palette and the stylesheet of the whole app."""
+def apply_theme(app, name="dark", accent=DEFAULT_ACCENT):
+    """Applies the theme and the accent color to the palette and the stylesheet of the whole app."""
     COLORS.clear()
-    COLORS.update(THEMES[resolve_theme(name, app)])
+    theme = resolve_theme(name, app)
+    COLORS.update(THEMES[theme] | accent_colors(accent, theme))
     app.setStyle("Fusion")
     palette = QPalette()
     roles = {
