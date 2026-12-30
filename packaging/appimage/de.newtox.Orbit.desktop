@@ -9,5 +9,5 @@ Exec=orbit
 Icon=de.newtox.Orbit
 Terminal=false
 Categories=AudioVideo;Video;Recorder;
-Keywords=obs;stream;record;screencast;broadcast;twitch;youtube;tuxstudio;
+Keywords=obs;stream;record;screencast;broadcast;twitch;youtube;
 StartupWMClass=de.newtox.Orbit

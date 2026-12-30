@@ -5,8 +5,6 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 > **Linux only.** Screen capture uses the xdg-desktop-portal and PipeWire.
 >
 > Unofficial project, not affiliated with OBS Studio.
->
-> Orbit was called TuxStudio in versions 0.7 and 0.8. See [Coming from TuxStudio](#coming-from-tuxstudio).
 
 ![Screenshot](docs/screenshot.png)
 
@@ -98,16 +96,6 @@ Without installing, from the repository:
 ```bash
 PYTHONPATH=src python3 -m orbit
 ```
-
-### Coming from TuxStudio
-
-Orbit copies your scenes, settings, backups and browser logins from TuxStudio on its first start. The old folders `~/.config/tuxstudio` and `~/.local/share/tuxstudio` stay as a backup. Quit TuxStudio before you start Orbit for the first time.
-
-- With `install.sh`, the old program and its menu entry are replaced. The command `tuxstudio` keeps working, also as `tuxstudio ctl`
-- The AppImage replaces the old menu entry. After an update from TuxStudio, the file keeps its old name; you can rename it
-- On KDE Plasma, your keyboard shortcuts are taken over. On other desktops, set them again
-- Your desktop asks once more what to share for every screen and window capture, because it stores that per program
-- If you still use Orbit 0.6 or older, just update. If there are settings from both, the ones from TuxStudio are used and the older ones are kept in `~/.config/orbit-0.6`
 
 ## Screen capture without prompts
 

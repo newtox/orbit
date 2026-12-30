@@ -46,7 +46,7 @@ def render(exec_path, hidden=False):
         "Terminal=false",
         *(["NoDisplay=true"] if hidden else []),
         "Categories=AudioVideo;Video;Recorder;",
-        "Keywords=obs;stream;record;screencast;broadcast;twitch;youtube;tuxstudio;",
+        "Keywords=obs;stream;record;screencast;broadcast;twitch;youtube;",
         f"StartupWMClass={DESKTOP_ID}",
         f"X-AppImage-Version={__version__}",
         "",
