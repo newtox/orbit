@@ -36,15 +36,6 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 
 ![Filters](docs/filters.png)
 
-## Related programs
-
-Orbit works on its own, but it is part of a set of programs for streaming on Linux:
-
-- [Meteor](https://github.com/newtox/meteor): a soundboard that plays into your microphone
-- [Equinox](https://github.com/newtox/equinox): an audio mixer with virtual inputs and outputs, like Voicemeeter
-- [Rover](https://github.com/newtox/rover): your phone as a stream deck that controls the others
-- [Pulsar](https://github.com/newtox/pulsar): speaks another language live with an AI voice
-
 ## Requirements
 
 - Linux with PipeWire (including `pipewire-pulse`) and xdg-desktop-portal
