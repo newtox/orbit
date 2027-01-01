@@ -25,7 +25,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **GPU renderer**: all sources are mixed on the graphics card with OpenGL. Orbit falls back to the CPU automatically if OpenGL is not available
 - **Global shortcuts** that work on Wayland, set right in the settings on KDE Plasma: start/stop streaming and recording, mute any audio channel, switch to scene 1–9
 - **Scene transitions**: cut, fade, fade to black and slide with adjustable duration
-- **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks such as Equinox or Meteor) or any **input device** (microphones), as many as you like, for a whole output, an input or a single application (Spotify, Discord, a game …), which keeps playing on its own output as usual. Click an empty spot to add a device, click a name to rename it, give every channel its own color and switch between vertical and horizontal layout (*View → Horizontal audio mixer*)
+- **Audio mixer** with level meters, faders in dB (double-click resets to 0 dB) and mute. Capture any **output device** (desktop audio, headset, virtual sinks) or any **input device** (microphones), as many as you like, for a whole output, an input or a single application (Spotify, Discord, a game …), which keeps playing on its own output as usual. Click an empty spot to add a device, click a name to rename it, give every channel its own color and switch between vertical and horizontal layout (*View → Horizontal audio mixer*)
 - **Recording** as MKV (crash-safe) or MP4 (written in fragments while recording, turned into a regular MP4 that seeks well everywhere once the recording ends)
 - **Streaming** via RTMP with presets for Twitch and YouTube
 - **Hardware encoding** picked automatically: NVENC, VA-API (AMD/Intel), otherwise x264/OpenH264
@@ -154,7 +154,7 @@ The updater replaces the AppImage under the same name, so the alias keeps workin
 | `orbit ctl scenes` | Lists the scenes with numbers, `*` marks the active one | yes |
 | `orbit ctl scene SCENE` | Switches scene with the transition set in Orbit, `--cut` switches at once | yes, as a cut |
 | `orbit ctl source SOURCE [show\|hide]` | Shows or hides a source in the active scene, without `show` or `hide` it is switched over | yes |
-| `orbit ctl state` | Everything as JSON, for scripts and programs like [Rover](https://github.com/newtox/rover) | yes |
+| `orbit ctl state` | Everything as JSON, for scripts and other programs | yes |
 | `orbit ctl channels` | Lists the audio channels with numbers, ids, volume and signal | yes |
 | `orbit ctl mute CHANNEL` | Mutes an audio channel | yes |
 | `orbit ctl unmute CHANNEL` | Unmutes an audio channel | yes |
@@ -216,7 +216,7 @@ The AppImage checks GitHub for a new release a few seconds after it starts. If t
 ## Usage tips
 
 - **Overlays**: add a *Browser* source and paste the overlay URL from StreamElements, Streamlabs or SoundAlerts. The default size is your canvas size, the background is transparent
-- **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output (e.g. with Equinox), add an *Audio output capture* for that output to get a separate fader
+- **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output, add an *Audio output capture* for that output to get a separate fader
 - **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel
 - **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`)
 
