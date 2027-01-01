@@ -16,7 +16,7 @@ A recording and streaming studio for Linux in the style of OBS. Scenes, screen c
 - **Live preview** that renders at the actual size of the preview area (sharp on HiDPI). Drag sources with the mouse, resize at the corners (Shift = free aspect ratio), snap to edges and center (Ctrl = off), arrow keys for fine tuning, right-click menu for fit/stretch/center/order
 - **Show/hide and lock** every source straight from the source list
 - **Shared sources** like in OBS: *Add existing* puts the same source into several scenes, each with its own position, size and rotation. A camera or screen capture is opened only once, no matter how many scenes use it
-- **Audio sources per scene**: *Audio output capture* (a whole output or a single application) and *Audio input capture* are added under Sources and are only heard in the scenes that contain them. Desktop audio and microphone for every scene are set under *Settings → Audio*. The audio mixer shows the global audio and the audio sources of the current scene
+- **Audio sources per scene**: *Audio output capture* (a whole output or a single application) and *Audio input capture* are added under Sources and are only heard in the scenes that contain them. Desktop audio and microphone for every scene are set under *Settings → All settings … → Audio*. The audio mixer shows the global audio and the audio sources of the current scene
 - **Copy and paste** sources between scenes (`Ctrl+C`, `Ctrl+V` as reference, `Ctrl+Shift+V` as independent copy), **duplicate scenes**, reorder scenes and sources by drag and drop
 - **Browser docks** for your stream chat, mod view or any other page (*View → Docks → Browser docks …*). Twitch chat and mod view only need the channel name. The YouTube chat follows your channel: Orbit finds the current or scheduled live stream by itself and checks again every minute while you are offline. Log in from the dock's right-click menu to write and moderate; logins are kept
 - **Edit transform** (`Ctrl+E`): exact position and size, rotation in 90° steps and mirroring per scene
@@ -103,7 +103,7 @@ To pick a different screen or window: *Properties → Choose a different source*
 
 ## Global shortcuts
 
-Enable them under *Settings → Shortcuts → Enable global shortcuts*.
+Enable them under *Settings → All settings … → Shortcuts → Enable global shortcuts*.
 
 - **KDE Plasma**: click a key in the same tab and press the new combination. If the key is taken, Orbit tells you by what. The ✕ removes a shortcut. The keys also appear in the system settings under *Keyboard → Shortcuts → Orbit*
 - **Other desktops**: the desktop asks once to confirm the shortcuts and stores the keys. Change them with *Change shortcuts …*. This needs the GlobalShortcuts portal, which only accepts programs with an app menu entry. The AppImage therefore creates one that stays hidden from the menu unless you add Orbit to it
@@ -164,7 +164,7 @@ The updater replaces the AppImage under the same name, so the alias keeps workin
 | `orbit ctl start-recording` | Starts a recording into the folder from the settings | no |
 | `orbit ctl stop-recording` | Stops the recording and closes the file properly | yes |
 
-`SCENE` and `CHANNEL` can be the number from `orbit ctl scenes` or `orbit ctl channels`, the name, a unique part of the name or the id. Upper and lower case do not matter, and names with spaces go in quotes. Desktop audio and the microphone from *Settings → Audio* always have the ids `desktop` and `mic`.
+`SCENE` and `CHANNEL` can be the number from `orbit ctl scenes` or `orbit ctl channels`, the name, a unique part of the name or the id. Upper and lower case do not matter, and names with spaces go in quotes. Desktop audio and the microphone from *Settings → All settings … → Audio* always have the ids `desktop` and `mic`.
 
 ```
 orbit ctl status
@@ -209,7 +209,7 @@ The AppImage uses the GStreamer of your system. Where encoders or muxers are mis
 The AppImage checks GitHub for a new release a few seconds after it starts. If there is one, it asks whether to install it: Orbit downloads the new AppImage, checks it against the release checksum, replaces the old file under the same name and restarts. While you are streaming or recording it only shows a note in the status bar.
 
 - *Help → Check for updates …* checks right away
-- *Help → Check for updates at start* turns the automatic check off
+- *Settings → Check for updates at start* turns the automatic check off
 - *Skip this version* hides an update until the next one comes out
 - Installed with the install script, Orbit only tells you about the new version; update it with `git pull` and `./install.sh`
 
@@ -218,7 +218,7 @@ The AppImage checks GitHub for a new release a few seconds after it starts. If t
 - **Overlays**: add a *Browser* source and paste the overlay URL from StreamElements, Streamlabs or SoundAlerts. The default size is your canvas size, the background is transparent
 - **Alert sounds**: browser audio plays on your default output and is captured by *Desktop Audio*. If you route Orbit to its own virtual output, add an *Audio output capture* for that output to get a separate fader
 - **Microphone**: *Mic/Aux* uses the default microphone. Pick a specific device with the gear icon on the channel
-- **Stream key**: *Settings → Stream*. The configuration file is only readable by you (`600`)
+- **Stream key**: *Settings → All settings … → Stream*. The configuration file is only readable by you (`600`)
 
 ### Backups
 
