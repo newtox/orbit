@@ -42,7 +42,8 @@ Orbit works on its own, but it is part of a set of programs for streaming on Lin
 
 - [Meteor](https://github.com/newtox/meteor): a soundboard that plays into your microphone
 - [Equinox](https://github.com/newtox/equinox): an audio mixer with virtual inputs and outputs, like Voicemeeter
-- [Rover](https://github.com/newtox/rover): your phone as a stream deck that controls the other three
+- [Rover](https://github.com/newtox/rover): your phone as a stream deck that controls the others
+- [Pulsar](https://github.com/newtox/pulsar): speaks another language live with an AI voice
 
 ## Requirements
 
